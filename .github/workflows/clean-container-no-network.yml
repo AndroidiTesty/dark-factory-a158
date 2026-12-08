@@ -1,0 +1,53 @@
+# Overeni: "build and run from a clean container with no outbound network".
+# Job nikdy nespadne (continue-on-error, exit 0); verdikt jde do anotace, ne do mailu o spadlem CI.
+name: clean-container-no-network
+on:
+  workflow_dispatch:
+    inputs:
+      dockerfile:
+        description: Dockerfile ke zkousce (vychozi Dockerfile)
+        default: Dockerfile
+  push:
+    branches: [main]
+jobs:
+  porota:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    env:
+      PORT: "8080"
+      DF: ${{ github.event.inputs.dockerfile || 'Dockerfile' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Zakladni obraz (jediny krok se siti; docker build --network=none vypina sit jen pro kroky RUN)
+        run: |
+          : > verdikt.txt
+          for B in $(grep -i '^FROM' "$DF" | awk '{print $2}'); do docker pull "$B" || echo "PULL FAIL $B" >> verdikt.txt; done
+      - name: Build bez site
+        run: |
+          if docker build --network=none -f "$DF" -t svc:test . > build.log 2>&1; then echo "BUILD ok" >> verdikt.txt; else echo "BUILD FAIL" >> verdikt.txt; tail -40 build.log; fi
+      - name: Run bez site, zdravi zevnitr kontejneru (python, bez curl a wget)
+        run: |
+          if docker run -d --name svc --network none -e PORT=$PORT svc:test; then
+            OK=0
+            for i in $(seq 1 30); do
+              if docker exec svc python healthprobe.py >/dev/null 2>&1; then echo "START ok po ${i}s" >> verdikt.txt; OK=1; break; fi
+              sleep 1
+            done
+            [ $OK = 1 ] || { echo "START FAIL do 30 s" >> verdikt.txt; docker logs svc | tail -40; }
+          else echo "RUN FAIL" >> verdikt.txt; fi
+      - name: Kontrolni druh - sit je opravdu zavrena (jen kdyz kontejner bezi)
+        run: |
+          if grep -q "START ok" verdikt.txt; then
+            if docker exec svc python netprobe.py | grep -q OPEN; then echo "SIT OTEVRENA (zkouska neplati)" >> verdikt.txt; else echo "SIT zavrena ok" >> verdikt.txt; fi
+          else echo "SIT neovereno (kontejner nenastartoval)" >> verdikt.txt; fi
+      - name: Verdikt do anotace
+        if: always()
+        run: |
+          cat verdikt.txt || true
+          if grep -q "FAIL\|OTEVRENA\|neovereno" verdikt.txt; then echo "::warning title=porota::$(tr '\n' ';' < verdikt.txt)"; else echo "::notice title=porota::$(tr '\n' ';' < verdikt.txt)"; fi
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verdikt
+          path: verdikt.txt
