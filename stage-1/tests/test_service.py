@@ -330,6 +330,10 @@ class Transfer(Base):
 
 
 class Planning(Base):
+    def setUp(self):
+        super().setUp()
+        self.svc.planner_mode = "baseline"
+
     def test_window_and_ranking(self):
         for v in ("1.0.0", "1.1.0", "1.2.0", "2.0.0"):
             self.call("POST", "/releases", "F", {"package": "p", "version": v, "day": 0})
@@ -350,6 +354,48 @@ class Planning(Base):
         self.assertEqual([u["deployment_id"] for u in plan["upgrades"]], ["d2", "d1"])
 
 
+class BetterPlanning(Base):
+    def setUp(self):
+        super().setUp()
+        for v in ("1.0.0", "1.1.0", "1.2.0", "2.0.0"):
+            self.call("POST", "/releases", "F", {"package": "p", "version": v, "day": 0})
+            self.call("POST", "/releases", "F", {"package": "q", "version": v, "day": 0})
+        for d in ("d1", "d2", "d3"):
+            self.call("POST", f"/deployments/{d}/scans", "S",
+                      {"day": 0, "packages": [{"package": "p", "version": "1.0.0"},
+                                              {"package": "q", "version": "1.0.0"}]})
+
+    def adv(self, aid, pkg, intro, fixed, sev, day=0):
+        self.assertEqual(self.call("POST", "/advisories", "F", {
+            "advisory_id": aid, "package": pkg, "ranges": [{"introduced": intro,
+                                                           "fixed": fixed}],
+            "severity": sev, "likelihood": 1, "day": day})[0], 201)
+
+    def test_one_upgrade_closes_every_advisory_of_the_pair(self):
+        self.adv("A", "p", None, "1.1.0", 60)
+        self.adv("B", "p", "1.0.0", "1.2.0", 50)
+        self.adv("C", "q", None, "1.1.0", 80)
+        # d3 alone is in its window on day 1; one slot: p carries 60+50 > q's 80
+        plan = self.call("POST", "/plans", "O", {"day": 1, "slots": 1})[1]["plan"]
+        self.assertEqual(plan["upgrades"], [{"deployment_id": "d3", "package": "p",
+                                             "version": "2.0.0"}])
+
+    def test_target_avoids_opening_another_advisory(self):
+        self.adv("A", "p", None, "1.1.0", 60)
+        self.adv("X", "p", "2.0.0", None, 90)
+        plan = self.call("POST", "/plans", "O", {"day": 1, "slots": 1})[1]["plan"]
+        self.assertEqual(plan["upgrades"], [{"deployment_id": "d3", "package": "p",
+                                             "version": "1.2.0"}])
+
+    def test_rule_4_fills_slots_while_anything_closes(self):
+        self.adv("A", "p", None, "1.1.0", 1)
+        self.adv("X", "p", "1.1.0", None, 100)     # every closer of A opens X
+        self.adv("C", "q", None, "1.1.0", 5)
+        plan = self.call("POST", "/plans", "O", {"day": 0, "slots": 10})[1]["plan"]
+        self.assertEqual(len(plan["upgrades"]), 6)
+        self.assertEqual(len({(u["deployment_id"], u["package"]) for u in plan["upgrades"]}), 6)
+        plan = self.call("POST", "/plans", "O", {"day": 7, "slots": 2})[1]["plan"]
+        self.assertEqual(len(plan["upgrades"]), 2)
 class Indexes(Base):
     """The incremental summary and per-deployment listing agree with a brute-force count."""
 

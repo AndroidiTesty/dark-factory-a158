@@ -206,6 +206,7 @@ class State:
         # base = criticality x severity; enough for GET /summary without a scan
         self.agg: dict[int, list] = {}
         self.closer_cache: dict[str, dict] = {}   # package -> {(aid, running): target}
+        self.target_cache: dict[str, dict] = {}   # package -> planner targets (planner.py)
         self.plans: dict[int, dict] = {}
         self.idem: dict[tuple, tuple] = {}        # (caller, key) -> (method, path, hash, status, text)
         if base is not None:
@@ -283,6 +284,7 @@ class State:
             bisect.insort(self.releases.setdefault(pkg, []), (parse_version(ver), ver))
             self.release_set.add((pkg, ver))
             self.closer_cache.pop(pkg, None)
+            self.target_cache.pop(pkg, None)
         elif kind == "advisory":
             a = ev["advisory"]
             aid, pkg = a["advisory_id"], a["package"]
@@ -290,6 +292,7 @@ class State:
             ranges = parse_ranges(a["ranges"])
             self.adv_ranges[aid] = ranges
             self.adv_by_pkg.setdefault(pkg, []).append(aid)
+            self.target_cache.pop(pkg, None)
             day = a["published_day"]
             for did, dep in self.deployments.items():
                 v = dep["packages"].get(pkg)
