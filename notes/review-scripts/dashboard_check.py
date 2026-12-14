@@ -100,7 +100,7 @@ def main():
         def err_visible():
             return T("dashboard-error").count() > 0 and T("dashboard-error").first.is_visible()
 
-        for t in ("dashboard-token", "dashboard-open", "dashboard-refresh", "exposures-ecosystem", "exposures"):
+        for t in ("dashboard-token", "dashboard-open", "dashboard-refresh", "exposures-ecosystem"):
             check(f"DB02 element {t} present", T(t).count() == 1, T(t).count())
         check("DB03 before open: no summary/exposure visible", fleet_visible() == [], fleet_visible())
         check("DB04 before open: dashboard-error absent or hidden", not err_visible())
@@ -119,6 +119,7 @@ def main():
         T("dashboard-open").click()
         pg.wait_for_timeout(1500)
         check("DB08 ops token: error hidden", not err_visible())
+        check("DB08b exposures container present after open", T("exposures").count() == 1, T("exposures").count())
         s = call(base, "GET", "/summary", token=OPS)[1]
         for t, k in (("summary-day", "day"), ("summary-open-exposures", "open_exposures"), ("summary-overdue", "overdue"),
                      ("summary-exploited-open", "exploited_open"), ("summary-risk", "risk")):
