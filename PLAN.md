@@ -33,3 +33,6 @@ Tag `stage-1-safe` → 5d459c0.
 
 ## Stage 2 (final)
 Tag `stage-2-safe` → 1a3123d. Reviewer final clean check PASS (9820ce6).
+
+## Status (stage 3)
+T1 done (Builder d35d7e1 → 91418b2 → 444e603, merged 32c33e7). T2 matrix + probes done (S3-1 withdrawn: probe error). T3 PASS on 444e603. T4 tag `stage-3-safe` → 444e603. T5 pending: Spec judge loss comparison + staggered as_of recording. T6 pending.

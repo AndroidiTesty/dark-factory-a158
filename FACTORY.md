@@ -40,6 +40,7 @@ Mandates: `mandates/<seat>.md`, generic (no track detail).
 |---|---|---|---|
 | 1 | ~1 h 30 min | 4 | claude-opus-5-5 (all seats) |
 | 2 | ~25 min to safety tag | 4 | claude-opus-5-5 (all seats) |
+| 3 | ~47 min to safety tag | 4 | claude-opus-5-5 (all seats) |
 
 Token use: `usage.json` from `python -m harness usage` (open item: on this machine the command found 0 sessions for the workspace path; to be regenerated before submission).
 
@@ -56,3 +57,9 @@ Token use: `usage.json` from `python -m harness usage` (open item: on this machi
 - Spec judge found S2-1 on the first push (0531a5d): a non-string version answered 500 instead of 422 (a regression vs stage 1). Builder fixed it (7c20f01).
 - Lead caught that the Builder's handoff commit (28edba7) did not yet contain the S2-1 fix and held the tag until it did.
 - Reviewer's dashboard check in Chromium (42 checks) and its own blind set (244) — three of its own expectations were wrong (e.g. a wren order written as semver) and were corrected against the spec, not the service.
+
+## Stage 3 record: what the factory caught
+
+- Spec judge's first loss run showed the stage-3 planner only 5.5–17.9 quarter score (vs 55–64 in stage 2); the Builder's own figures had looked better on different seeds. The Builder reworked the planner to buy requirement-aware upgrade sets (444e603).
+- A reported defect (S3-1, `requires: null`) was disproved by the Builder with a raw HTTP request; the Spec judge found its own probe helper never sent `null`, withdrew it, and fixed the probe. No code change.
+- Reviewer verified `as_of` against its own day-by-day recording of a 90-day quarter, including across a hard kill at day 45.
