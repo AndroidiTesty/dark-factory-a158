@@ -155,3 +155,20 @@ Clean clone `reviewer-clean-s5` at 870cbac, started the same way. Unit tests: 25
 - **Dockerfile:** unchanged from d86102d.
 
 All services I started on 8102 are stopped.
+
+# Recheck 2: s5-planner 3954b6f (= main fb809e8)
+
+`git rev-parse fb809e8:stage-1` and `3954b6f:stage-1` both give 6648e3d, so the `stage-1/` trees are identical. Clean clone `reviewer-clean-s5b` at 3954b6f, started with `python -s -E stage-1\app.py`. Imports are stdlib only (adds gc and time). Unit tests: 25 OK.
+
+The server process was pinned to 2 CPUs (ProcessorAffinity = 3) for the harness, concurrency and blind-set runs. The kill-check runs were not pinned.
+
+## Verdict: **PASS**
+
+- **Harness:** checks\reviewer-s5-3954-1, 8 passed.
+- **Concurrency at 600 advisories** (180k open exposures, 2 CPUs, 5 runs of 3 rounds): worst 0.138 / 0.217 / 0.265 / 0.322 / 0.211 s, 0 failures. All are under the Lead's 0.5 s target.
+- **Concurrency at 200 advisories** (3 runs): worst 0.133 / 0.158 / 0.213 s, 0 failures.
+- **Kill and restart** (3 runs): 285, 381 and 485 responses replayed with 0 mismatches; highest day kept.
+- **Blind set:** 166/166, three times.
+- **Dockerfile:** unchanged.
+
+All services I started on 8102 are stopped.
