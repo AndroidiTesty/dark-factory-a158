@@ -28,3 +28,6 @@ Harness (one at a time): `C:\a158\.venv\Scripts\python.exe -m harness run --trac
 
 ## Final stages
 Stage 1 `stage-1-safe` → 5d459c0. Stage 2 `stage-2-safe` → 1a3123d. Stage 3 `stage-3-safe` → 7f8bc10.
+
+## Status (stage 4)
+T1 done (Builder 048339e → fb574fe → a09009f, merged 1731cd3). T2 done (S4-1 memory per skipped day, S4-2 id check order — both fixed in a09009f; loss 46.6–57.8 quarter score on all four profiles). T3 PASS on a09009f. T4 tag `stage-4-safe`. T5: docs + usage.json committed; final clean check pending.

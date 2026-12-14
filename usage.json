@@ -1,0 +1,61 @@
+{
+  "workspace": "C:\\a158\\band-work",
+  "sessions": 4,
+  "models": {
+    "claude-opus-5-5": {
+      "input": 2036,
+      "cache_write": 1675181,
+      "cache_read": 226002529,
+      "output": 803147,
+      "sessions": 4,
+      "first": "2026-12-14T19:54:48.199Z",
+      "last": "2026-12-14T23:42:27.436Z"
+    }
+  },
+  "per_seat": {
+    "lead": {
+      "claude-opus-5-5": {
+        "input": 490,
+        "cache_write": 308746,
+        "cache_read": 32450848,
+        "output": 100898,
+        "first": "2026-12-14T19:54:48.199Z",
+        "last": "2026-12-14T23:41:33.877Z",
+        "sessions": 1
+      }
+    },
+    "builder": {
+      "claude-opus-5-5": {
+        "input": 666,
+        "cache_write": 622051,
+        "cache_read": 107132770,
+        "output": 338064,
+        "first": "2026-12-14T19:57:38.448Z",
+        "last": "2026-12-14T23:42:27.436Z",
+        "sessions": 1
+      }
+    },
+    "reviewer": {
+      "claude-opus-5-5": {
+        "input": 418,
+        "cache_write": 357668,
+        "cache_read": 40113800,
+        "output": 183426,
+        "first": "2026-12-14T19:56:46.184Z",
+        "last": "2026-12-14T23:42:15.465Z",
+        "sessions": 1
+      }
+    },
+    "spec_judge": {
+      "claude-opus-5-5": {
+        "input": 462,
+        "cache_write": 386716,
+        "cache_read": 46305111,
+        "output": 180759,
+        "first": "2026-12-14T19:56:41.589Z",
+        "last": "2026-12-14T23:42:06.306Z",
+        "sessions": 1
+      }
+    }
+  }
+}
