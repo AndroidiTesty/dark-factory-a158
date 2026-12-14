@@ -64,7 +64,8 @@ def run(label, src, stage_has_eco):
     st, b = raw(S3, "GET", "/deployments/d3?as_of=5", token=OPS)
     want = j(live["/deployments/d3"])["deployment"]
     got = j(b).get("deployment", {}) if st == 200 else {}
-    expect("U2", f"{label}: deployment as_of 5 == live", {k: got.get(k) for k in want} == want, (got, want))
+    norm = lambda d: {**d, "packages": [(x.get("ecosystem", "plain"), x["package"], x["version"]) for x in d.get("packages", [])]}
+    expect("U2", f"{label}: deployment as_of 5 == live (ecosystem added for stage-1)", {k: norm(got).get(k) for k in want} == norm(want), (got, want))
     st, b = raw(S3, "POST", "/releases", {"ecosystem": "wren", "package": "libz", "version": "2.0.0", "day": 6, "requires": []}, FEED, "new")
     expect("U1", f"{label}: quarter continues (release day 6)", st == 201 and j(b)["release"].get("requires") == [], (st, b))
     st, b = raw(S3, "GET", "/summary?as_of=6", token=OPS)

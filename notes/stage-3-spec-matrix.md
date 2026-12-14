@@ -36,3 +36,26 @@ Owner: Spec judge. Source: `challenges/exposure/spec/stage-3.md` (+ stage-1, sta
 | U3 | Upgrades | stage-1 export still imports (DECISIONS 13), floor applies | | no | |
 | BP | Starting policy | baseline = stage-3 policy | | partial | compare_loss |
 | S12 | Earlier stages | stage-1/2 probes still pass | | no | |
+
+## Probe run 1 — s3-service d35d7e1 (port 8303; stage-2 tag on 8203, stage-1 tag on 8103)
+
+- `stage3_probes.py`: 254/255 after fixing two probe-script bugs (stale days in `via`). Rules 3–4 incl. the spec's
+  libz/api/worker example (3 slots → the 3-upgrade set; 2 slots → empty), shared slots, DECISIONS 11; `via` diamonds,
+  cycles, broken edges, spelling; `as_of` = live end-of-day reads on every one of 14 days (exposures incl. filters,
+  limit/has_more, team view after rotation; summary; 4 deployments); validation and check order — all PASS.
+- `stage3_import.py` (stage-2 tag and stage-1 tag → stage 3): 50/50 — byte-identical replays, `requires: []`, ecosystems kept,
+  `as_of` floor (below → 422, at/after → 200).
+- Earlier-stage probes on stage 3: stage-1 294/294, edges 23/23, stage-2 681/682 (EC2 is the probe's exact-dict match now
+  that releases carry `requires`), wrong-type sweep 0 × 500.
+- **S3-1 (minor; §4 "a wrong type … is 422")**: `"requires": null` on a release → 201 with `requires: []`. Spec: "A release
+  without `requires` requires nothing" covers an absent field; `null` is not a list. Still present at 91418b2.
+- world_3 loss, d35d7e1 (baseline 8313 vs default 8303), audits clean:
+
+| Seed | Profile | Baseline | Default | quarter_score |
+|---|---|---|---|---|
+| 1 | standard | 226,395,759 | 200,403,332 | 11.5 |
+| 1 | shared | 323,625,810 | 301,239,658 | 6.9 |
+| 1 | staggered | 316,092,810 | 298,724,507 | 5.5 |
+| 8 | standard, largest | 641,331,978 | 526,322,939 | 17.9 |
+
+  Slowest call 0.375 s (largest). To repeat on the latest planner commit once the Reviewer's load window ends.
