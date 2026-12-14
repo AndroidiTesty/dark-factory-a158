@@ -1072,8 +1072,8 @@ class Service:
     def _v_accept(self, body, _):
         need_obj(body, ("deployment_id", "advisory_id", "until", "day"))
         day = need_day(body["day"])
-        if not isinstance(body["deployment_id"], str) or not isinstance(body["advisory_id"], str):
-            raise bad("deployment_id and advisory_id must be strings")
+        need_id(body["deployment_id"], "deployment_id")
+        need_id(body["advisory_id"], "advisory_id")
         if not is_int(body["until"]) or body["until"] < day:
             raise bad("until must be a day, at least day")
         return body
@@ -1221,7 +1221,7 @@ class Service:
         if "as_of" not in params:
             return None
         values = params["as_of"]
-        if len(values) != 1 or not re.fullmatch(r"[0-9]{1,12}", values[0]):
+        if len(values) != 1 or not re.fullmatch(r"[0-9]{1,30}", values[0]):
             raise bad("as_of must be a day")
         d = int(values[0])
         if d > self.state.day:
@@ -1238,7 +1238,7 @@ class Service:
         values = params["known"]
         if as_of is None:
             raise bad("known needs as_of")
-        if len(values) != 1 or not re.fullmatch(r"[0-9]{1,12}", values[0]):
+        if len(values) != 1 or not re.fullmatch(r"[0-9]{1,30}", values[0]):
             raise bad("known must be a day")
         k = int(values[0])
         if k < as_of or k > self.state.day:

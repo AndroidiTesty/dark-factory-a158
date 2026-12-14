@@ -136,6 +136,9 @@ class Acceptances(Stage4):
         self.assertEqual(self.code(self.call("POST", "/acceptances", "O", {
             **body, "advisory_id": "nope"})), (409, "not_exposed"))
         self.assertEqual(self.call("POST", "/acceptances", "O", {**body, "until": 4})[0], 422)
+        for bad_id in ("a/b", "", "x" * 65, 7):
+            self.assertEqual(self.code(self.call("POST", "/acceptances", "O", {
+                **body, "advisory_id": bad_id})), (422, "validation_failed"), bad_id)
         self.assertEqual(self.code(self.call("POST", "/acceptances", "F", body)),
                          (403, "forbidden"))
         # accepted exposures are off the plan; the acceptance runs out after day 20
@@ -147,6 +150,24 @@ class Acceptances(Stage4):
             from exposure_service import planner  # pylint: disable=import-outside-toplevel
             self.assertEqual(len(planner.plan(self.svc.state, 21, 3, mode)), 1)
             self.assertEqual(planner.plan(self.svc.state, 7, 3, mode), [], mode)
+
+
+class HugeDays(Stage4):
+    def test_a_far_day_costs_nothing_per_day(self):
+        import tracemalloc  # pylint: disable=import-outside-toplevel
+        self.call("POST", "/acceptances", "O", {"deployment_id": "d3", "advisory_id": "A1",
+                                                 "until": 50, "day": 3})
+        tracemalloc.start()
+        far = 2 ** 63
+        self.assertEqual(self.call("POST", "/releases", "F", {"package": "x",
+                                   "version": "1.0.0", "day": far})[0], 201)
+        _, peak = tracemalloc.get_traced_memory()
+        tracemalloc.stop()
+        self.assertLess(peak, 2_000_000)
+        self.assertEqual(self.call("GET", f"/summary?as_of={far - 1}", "O")[1]["risk"], 250)
+        self.assertEqual(self.call("GET", "/summary?as_of=40", "O")[1]["risk"], 0)
+        self.assertEqual(self.call("GET", "/summary?as_of=51", "O")[1]["risk"], 50)   # d3: 1 x 50, due 90
+        self.assertEqual(self.call("GET", f"/summary?as_of=40&known={far}", "O")[1]["day"], 40)
 
 
 class SummaryAdjust(Base):

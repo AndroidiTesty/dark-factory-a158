@@ -336,16 +336,22 @@ class State4:
             self._agg_add(key, 1)
 
     def advance(self, new_day: int) -> None:
-        """The highest accepted day rises to `new_day`: keep each day left behind, as it
-        stands now, and let acceptances run out."""
-        d = self.day
-        while d < new_day:
-            self.snap_days.append(d)
-            self.snaps.append(({f: list(b) for f, b in self.agg.items()}, list(self.acc),
-                               self.seq + 1))
-            d += 1
-            while self.expiry and self.expiry[0][0] < d:
+        """The highest accepted day rises to `new_day`: keep the summary buckets as they
+        stand at the end of the day left behind, and at each later day on which an
+        acceptance runs out before `new_day` (nothing else changes on days without
+        requests, so the days between share a copy, however far the day jumps)."""
+        self._snap(self.day)
+        while self.expiry and self.expiry[0][0] < new_day:
+            t = self.expiry[0][0] + 1          # the first day it no longer covers
+            self.day = t
+            while self.expiry and self.expiry[0][0] < t:
                 _, did, aid = heapq.heappop(self.expiry)
-                self.day = d
                 self.reagg((did, aid))
+            if t < new_day:
+                self._snap(t)
         self.day = new_day
+
+    def _snap(self, d: int) -> None:
+        self.snap_days.append(d)
+        self.snaps.append(({f: list(b) for f, b in self.agg.items()}, list(self.acc),
+                           self.seq + 1))
