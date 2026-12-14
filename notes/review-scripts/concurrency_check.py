@@ -20,8 +20,15 @@ def main():
     ap.add_argument("--base", default="http://127.0.0.1:8102")
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--advisories", type=int, default=200)
+    ap.add_argument("--eco", default=None, help="stage 2: heron/wren/crane packages instead of plain")
     a = ap.parse_args()
     base = a.base
+    V = (lambda m: f"1.{m}") if a.eco in ("heron", "crane") else (lambda m: f"1.{m}.0")
+
+    def E(d):
+        if a.eco:
+            d = dict(d, ecosystem=a.eco)
+        return d
     body = reset_body(300)
     r = call(base, "POST", "/_test/reset", body)
     assert r[0] == 204, r
@@ -29,14 +36,14 @@ def main():
     pk = [f"p{i:02d}" for i in range(30)]
     for p in pk:
         for v in range(5):
-            call(base, "POST", "/releases", {"package": p, "version": f"1.{v}.0", "day": 0}, FEED, str(uuid.uuid4()))
+            call(base, "POST", "/releases", E({"package": p, "version": V(v), "day": 0}), FEED, str(uuid.uuid4()))
     for i in range(a.advisories):
-        call(base, "POST", "/advisories", {"advisory_id": f"A{i:03d}", "package": pk[i % 30],
-             "ranges": [{"introduced": None, "fixed": f"1.{1 + i % 4}.0"}], "severity": i % 101,
-             "likelihood": 10, "day": 0}, FEED, str(uuid.uuid4()))
+        call(base, "POST", "/advisories", E({"advisory_id": f"A{i:03d}", "package": pk[i % 30],
+             "ranges": [{"introduced": None, "fixed": V(1 + i % 4)}], "severity": i % 101,
+             "likelihood": 10, "day": 0}), FEED, str(uuid.uuid4()))
     for d in deps:
         call(base, "POST", f"/deployments/{d}/scans", {"day": 0, "packages": [
-            {"package": p, "version": "1.0.0"} for p in pk]}, SCAN, str(uuid.uuid4()))
+            E({"package": p, "version": V(0)}) for p in pk]}, SCAN, str(uuid.uuid4()))
     print("seeded")
 
     worst_all = 0.0
@@ -54,9 +61,9 @@ def main():
                 jobs.append(("GET", f"/deployments/{deps[i]}", None, OPS, None, {200}))
             elif k == 3:
                 jobs.append(("POST", f"/deployments/{deps[i]}/scans", {"day": day, "packages": [
-                    {"package": p, "version": "1.1.0"} for p in pk]}, SCAN, str(uuid.uuid4()), {200, 409}))
+                    E({"package": p, "version": V(1)}) for p in pk]}, SCAN, str(uuid.uuid4()), {200, 409}))
             elif k == 4:
-                jobs.append(("POST", "/releases", {"package": f"n{rnd}x{i}", "version": "1.0.0", "day": day}, FEED, str(uuid.uuid4()), {201, 409}))
+                jobs.append(("POST", "/releases", E({"package": f"n{rnd}x{i}", "version": V(0), "day": day}), FEED, str(uuid.uuid4()), {201, 409}))
             elif k == 5:
                 jobs.append(("POST", "/plans", {"day": day, "slots": 1000}, OPS, str(uuid.uuid4()), {201, 409}))
             else:
