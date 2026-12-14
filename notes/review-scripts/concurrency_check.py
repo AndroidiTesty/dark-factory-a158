@@ -21,6 +21,7 @@ def main():
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--advisories", type=int, default=200)
     ap.add_argument("--history", type=int, default=0, help="days of churn before the rounds (100 rescans/day)")
+    ap.add_argument("--known", action="store_true", help="stage 4: as_of reads of exposures/summary also carry known")
     ap.add_argument("--asof", action="store_true", help="stage 3: half the reads use as_of=0 (the past)")
     ap.add_argument("--eco", default=None, help="stage 2: heron/wren/crane packages instead of plain")
     a = ap.parse_args()
@@ -61,10 +62,11 @@ def main():
         for i in range(50):
             k = i % 7
             past = (f"as_of={i % day}" if a.asof and i % 2 else "")
+            pastk = past + (f"&known={day - 1}" if past and a.known else "")
             if k == 0:
-                jobs.append(("GET", "/exposures?limit=500" + ("&" + past if past else ""), None, OPS, None, {200}))
+                jobs.append(("GET", "/exposures?limit=500" + ("&" + pastk if past else ""), None, OPS, None, {200}))
             elif k == 1:
-                jobs.append(("GET", "/summary" + ("?" + past if past else ""), None, OPS, None, {200}))
+                jobs.append(("GET", "/summary" + ("?" + pastk if past else ""), None, OPS, None, {200}))
             elif k == 2:
                 jobs.append(("GET", f"/deployments/{deps[i]}" + ("?" + past if past else ""), None, OPS, None, {200}))
             elif k == 3:
