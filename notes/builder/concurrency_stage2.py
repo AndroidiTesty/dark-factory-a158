@@ -12,7 +12,7 @@ import threading
 import time
 import uuid
 
-import sys; sys.path.insert(0, r'C:\a158\band-work\builder\notes\review-scripts')
+import sys; import os; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'review-scripts'))
 from common import FEED, OPS, SCAN, T1, call, reset_body
 
 
