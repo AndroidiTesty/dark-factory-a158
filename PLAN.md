@@ -32,3 +32,6 @@ Harness (one run at a time on the machine, from `C:\a158\starfield-buildathon-20
 
 ## Stage 1 (final)
 Tag `stage-1-safe` → 5d459c0. Reviewer final clean check PASS (06853a5). See git history of this file for the stage-1 plan.
+
+## Status (stage 2)
+T1 done (Builder 0531a5d → 7c20f01, merged e97f8d5). T2 done (Spec judge: matrix, corpus, probes; S2-1 found and fixed). T3 PASS on 7c20f01. T4 tag `stage-2-safe` → 7c20f01. T5 pending: Spec judge loss comparison. T6 pending: final clean check.

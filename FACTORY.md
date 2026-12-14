@@ -39,6 +39,7 @@ Mandates: `mandates/<seat>.md`, generic (no track detail).
 | Stage | Dispatch → final (room log) | Seats | Model |
 |---|---|---|---|
 | 1 | ~1 h 30 min | 4 | claude-opus-5-5 (all seats) |
+| 2 | ~25 min to safety tag | 4 | claude-opus-5-5 (all seats) |
 
 Token use: `usage.json` from `python -m harness usage` (open item: on this machine the command found 0 sessions for the workspace path; to be regenerated before submission).
 
@@ -48,3 +49,10 @@ Token use: `usage.json` from `python -m harness usage` (open item: on this machi
 - Reviewer FAIL #2 (cf4646f): at the §2 maximum (180k open exposures) still up to 1.6 s. Lead required measurement pinned to 2 CPUs (the graded limit); Builder rewrote plan/read paths (3954b6f): worst 0.32 s pinned.
 - Spec judge's probe that required the starting policy's exact version choice was itself wrong (the spec allows any planner obeying the rules); relaxed and recorded.
 - Planner: lower loss than the starting policy on every seed checked (scores 47.8–55.5 by the judges' formula), audits clean.
+
+## Stage 2 record: what the factory caught
+
+- Spec judge wrote a per-ecosystem version corpus from the spec text alone before any code existed; the Builder adopted it as unit tests.
+- Spec judge found S2-1 on the first push (0531a5d): a non-string version answered 500 instead of 422 (a regression vs stage 1). Builder fixed it (7c20f01).
+- Lead caught that the Builder's handoff commit (28edba7) did not yet contain the S2-1 fix and held the tag until it did.
+- Reviewer's dashboard check in Chromium (42 checks) and its own blind set (244) — three of its own expectations were wrong (e.g. a wren order written as semver) and were corrected against the spec, not the service.
