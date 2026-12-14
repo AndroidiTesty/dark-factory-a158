@@ -19,6 +19,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="http://127.0.0.1:8102")
     ap.add_argument("--rounds", type=int, default=3)
+    ap.add_argument("--advisories", type=int, default=200)
     a = ap.parse_args()
     base = a.base
     body = reset_body(300)
@@ -29,7 +30,7 @@ def main():
     for p in pk:
         for v in range(5):
             call(base, "POST", "/releases", {"package": p, "version": f"1.{v}.0", "day": 0}, FEED, str(uuid.uuid4()))
-    for i in range(200):
+    for i in range(a.advisories):
         call(base, "POST", "/advisories", {"advisory_id": f"A{i:03d}", "package": pk[i % 30],
              "ranges": [{"introduced": None, "fixed": f"1.{1 + i % 4}.0"}], "severity": i % 101,
              "likelihood": 10, "day": 0}, FEED, str(uuid.uuid4()))
