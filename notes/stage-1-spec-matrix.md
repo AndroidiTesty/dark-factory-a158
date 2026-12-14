@@ -98,3 +98,15 @@ Interpretations observed (spec silent, consistent with §4 order + §12 "include
   on `/advisories/X/exploited` replays the 404.
 - Same key with the same JSON in a different key order is treated as the same body (201 replayed).
 - Duplicate JSON object keys: last value wins (no 422).
+
+## Probe run 2 — main cf4646f (caches), port 8103
+
+- `probe_stage1.py` 294/294 PASS; `probe_stage1_edges.py` 23/23 PASS (default planner).
+- Baseline vs baseline (`compare_loss.py`, d86102d on 8113 vs cf4646f on 8103, both `PLANNER=baseline`),
+  world_1 audit clean, losses identical: seed 1 71,929,400 = 71,929,400; seed 2 71,666,129 = 71,666,129;
+  seed 3 79,355,806 = 79,355,806. No stale-cache drift.
+- Latency note: while the Reviewer's concurrency/kill checks ran on 8102 at the same time, three quarter plays
+  hit one >1 s request each (d86102d seed 2 scan; cf4646f seed 2 POST /releases twice, once at call 42).
+  Not reproduced in isolation: `notes/probes/latency_after_reset.py` (reset on a full quarter, then 300
+  releases) x3 worst 0.109 s. Recorded as machine contention, not a defect; the Reviewer's isolated
+  concurrency check is the evidence for §2.
