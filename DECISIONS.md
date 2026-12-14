@@ -20,3 +20,9 @@ Each entry: decision, reason (from the spec text, read literally).
 12. **`via` with requirement cycles: packages reachable only inside a cycle with no top-level entry get `via: []`.** Reason: "the list is empty when no top-level package reaches it".
 13. **Stage-3 import accepts our stage-2 export (required) and still accepts our stage-1 export (chain kept); the `as_of` floor applies after either.** Reason: stage-2 import text plus stage-3 "Upgrades"; refusing stage-1 documents would remove behaviour stage 2 promised without the spec saying so.
 14. **`as_of` validation runs after `limit` and `after`; on `/deployments/{id}` after the path id check.** Reason: "checked after `limit` and `after`" and §4 order (path ids before query/body).
+
+## Stage 4
+15. **On a withdrawn advisory, `409 withdrawn` wins over `already_exploited`.** Reason: "Amending, withdrawing or flagging (§7) a withdrawn advisory is `409 withdrawn`" — stated for every such request without exception.
+16. **A late scan (day within 14 below the highest accepted day) never lowers the highest accepted day, and is accepted with `200`; every other state-changing request keeps §3's stale rule.** Reason: "Late scans" text; §3 "rises only with a 200 or 201".
+17. **`known` reconstructs state from the accepted-request order: the answer for (`as_of`, `known`) uses only requests accepted before the first accepted request with `day > known`.** Reason: "Reading what was known" text, literally; this requires keeping the acceptance sequence of every state change.
+18. **`since` checks: type/range (`0..day`) → `422`; after the §4 order (stale_time), state checks `withdrawn` → `already_exploited` → `before_publication`.** Reason: §4 order puts body validation before stale and state last; decision 15 for withdrawn first.
