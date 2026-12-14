@@ -114,3 +114,44 @@ No defects found by reading. The image was **not built or run**.
    - In harness run 1, the day-0 scan hit ReadTimeout.
    - In latency run 1, one POST took 1.802 s.
    - Possibly host fsync. Every request waits for the durable batch, including reads, so a single slow fsync stalls all of them.
+
+---
+
+# Recheck 1: main cf4646f (latency fix)
+
+Clean clone `reviewer-clean-2` at cf4646f, started with `python -s -E stage-1\app.py` (stdlib only). Unit tests: 22 OK.
+
+## Verdict: **FAIL**
+
+Under 50 requests in flight at the spec's maximum advisory volume, some requests take more than 1 s (§2).
+
+- **Concurrency at 600 advisories** (300 deployments × 30 packages, 180,000 open exposures, all inside the §2 limits):
+  - Quiet machine, 3 runs: worst 1.018 s (3 failures), 0.665 s (0 failures), 1.513 s (29 failures).
+  - 7 earlier runs: worst 1.06 / 0.77 / 1.63 / 1.20 / 1.09 / 0.56 / 1.20 s. Some of these overlapped the spec judge's quarter runs, so they are not counted on their own.
+- **Concurrency at 200 advisories:** 3 runs, worst 0.48 / 0.13 / 0.35 s, 0 failures. Fixed.
+- **Harness:** checks\reviewer-s1-cf46-1, 8 passed.
+- **Kill and restart:** 3 runs. 186, 283 and 381 responses replayed with 0 mismatches; highest day kept.
+- **Blind set:** 166/166, three times.
+- **Sequential latency** (7 runs of 1,800 POSTs): 6 runs had a worst of 0.87 s or less. One run had a single 6.73 s scan.
+  - An independent SQLite FULL-commit probe, with no service involved, saw a 3.14 s commit on this host.
+  - So I attribute that stall to the host disk, not the service.
+
+# Check: branch s5-planner 870cbac (planner, includes cf4646f)
+
+Clean clone `reviewer-clean-s5` at 870cbac, started the same way. Unit tests: 25 OK. Imports are stdlib only.
+
+## Verdict: **PASS, with margin flags**
+
+- **Harness, 5 runs** (checks\reviewer-s5-870c-1 to -5):
+  - Run 1 **failed** with 2 ReadTimeouts: `test_a_change_gives_a_deployment_new_criticality`, and `test_a_small_quarter_adds_up` ("POST /plans: no response within 1 s").
+  - Runs 2–5 passed 8/8.
+  - Run 1 ran right after the spec judge reported that their quarter runs overlapped my load. I could not reproduce it.
+  - Alone at 180,000 exposures, `POST /plans` with slots 1000 takes 0.26–0.29 s.
+- **Concurrency at 600 advisories, quiet machine, 5 runs:** worst 0.440 / 0.415 / 0.194 / 0.294 / **0.810** s, 0 failures.
+- **Concurrency at 200 advisories, 3 runs:** worst **0.870** / 0.214 / 0.579 s, 0 failures.
+  - Flag: 2 of 8 runs were at 0.7 s or more. There is little headroom against 1 s, and the graded limit is 2 vCPU while this host has 12 cores.
+- **Kill and restart:** 3 runs. 206, 388 and 402 responses replayed with 0 mismatches; highest day kept.
+- **Blind set:** 166/166, three times.
+- **Dockerfile:** unchanged from d86102d.
+
+All services I started on 8102 are stopped.
