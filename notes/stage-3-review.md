@@ -69,3 +69,20 @@ Setup: 300 deployments × 30 packages, 600 advisories (180k open exposures), the
 3. The `as_of` recording covered 2 of the 3 profiles (shared and standard), not staggered.
 
 All services I started (8202, 8302) are stopped.
+
+# Final clean check: tag `stage-3-safe` → 7f8bc10
+
+- Fresh `git clone --branch stage-3-safe origin.git reviewer-final3` checks out 7f8bc10. The `stage-1/`, `stage-2/` and `stage-3/` trees are identical to 444e603 (6648e3d, 486691d, e1d1192).
+- Started exactly as each RUN.md says: `python stage-2\app.py` on 8202 and `python stage-3\app.py` on 8302, with PORT and DATA_DIR set. Each was pinned to 2 CPUs (0x3 and 0xC).
+- **Harness** (checks\reviewer-s3-final-1):
+  - `stage 1: pass` — `8 passed in 8.19s`
+  - `stage 2: pass` — `12 passed in 20.34s`
+  - `stage 3: pass` — `6 passed in 6.75s`
+  - `highest contiguous stage: 3`
+- **Dashboard (Chromium):** `DASHBOARD: 42/42 passed`.
+- **Hard kill and restart** (`kill_check.py --eco --affinity 12`, wren/heron/crane traffic with yanks, freezes, changes and plans): see the result line below.
+  375 responses replayed with identical status and body, 0 mismatches. The highest day (32) was kept.
+
+## Verdict: **PASS**
+
+The container path has still never been executed here. All services stopped.
