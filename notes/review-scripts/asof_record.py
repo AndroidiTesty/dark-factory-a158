@@ -27,6 +27,7 @@ KICKOFF = r"C:\a158\starfield-buildathon-2026"
 sys.path[:0] = [KICKOFF, os.path.join(KICKOFF, "challenges", "exposure", "test")]
 import world_1  # noqa: E402
 import world_3  # noqa: E402
+import world_4  # noqa: E402
 
 from common import call, hard_kill, pin, start_service, wait_healthy  # noqa: E402
 
@@ -47,12 +48,13 @@ def pages(base, token, **params):
 def snapshot(base, w):
     ops = w.ops
     exps = pages(base, ops)
+    summary = call(base, "GET", "/summary", token=ops, timeout=10)
     deps = {}
     for d in sorted(w.deployments):
         st, body = call(base, "GET", f"/deployments/{d}", token=ops, timeout=10)
         assert st == 200, (d, st, body)
         deps[d] = body["deployment"]
-    return {"exposures": exps, "deployments": deps}
+    return {"exposures": exps, "deployments": deps, "summary": summary}
 
 
 def main():
@@ -66,6 +68,7 @@ def main():
     ap.add_argument("--kill-day", type=int, default=45)
     ap.add_argument("--affinity", type=int, default=0)
     ap.add_argument("--log", default="asof_service.log")
+    ap.add_argument("--stage", type=int, default=3, help="4: world_4 quarter, compare as_of=d&known=d with live reads exactly")
     a = ap.parse_args()
     base = a.base
     proc = None
@@ -75,11 +78,12 @@ def main():
             pin(proc.pid, a.affinity)
         wait_healthy(base)
         print("started pid", proc.pid)
-    quarter = world_3.make_quarter(a.seed, profile=a.profile, days=a.days)
+    W = world_4 if a.stage == 4 else world_3
+    quarter = W.make_quarter(a.seed, profile=a.profile, days=a.days)
     st, _ = call(base, "POST", "/_test/reset", quarter["reset"], timeout=10)
     assert st == 204, st
     http = world_1.Http(base)
-    w = world_3.World(quarter, http, stage=3)
+    w = W.World(quarter, http, stage=a.stage)
     rec = {}
     t0 = time.time()
     while not w.finished():
@@ -97,7 +101,7 @@ def main():
             http.reconnect() if hasattr(http, "reconnect") else None
             w.service = http = world_1.Http(base)
             print("restarted pid", proc.pid)
-            pre = compare(base, w, rec, range(0, day + 1))
+            pre = (compare_known if a.stage == 4 else compare)(base, w, rec, range(0, day + 1))
             print(f"after restart, days 0..{day}: {pre} mismatching day(s)")
     print(f"played {w.day} days in {time.time() - t0:.0f}s; slowest call {getattr(http, 'slowest', 0):.3f}s")
     exploited = {}
@@ -105,11 +109,15 @@ def main():
         st, body = call(base, "GET", f"/advisories/{aid}", token=w.ops)
         exploited[aid] = body["advisory"]["exploited_day"]
     w._rev_exploited = exploited
-    bad = compare(base, w, rec, sorted(rec))
-    print(f"AS_OF: {len(rec)} days compared, {bad} mismatching day(s)")
+    if a.stage == 4:
+        bad = compare_known(base, w, rec, sorted(rec))
+        print(f"AS_OF+KNOWN: {len(rec)} days compared with live end-of-day reads, {bad} mismatching day(s)")
+    else:
+        bad = compare(base, w, rec, sorted(rec))
+        print(f"AS_OF: {len(rec)} days compared, {bad} mismatching day(s)")
     try:
-        world_3.audit(w)
-        print("world_3.audit: ok")
+        W.audit(w)
+        print(f"{W.__name__}.audit: ok")
     except Exception as e:  # pylint: disable=broad-except
         print("world_3.audit: FAIL", str(e)[:400])
         bad += 1
@@ -118,6 +126,32 @@ def main():
         proc.wait(timeout=10)
         print("stopped pid", proc.pid)
     return 0 if bad == 0 else 1
+
+
+def compare_known(base, w, rec, days):
+    """Stage 4: as_of=d&known=d must equal the live reads recorded at the end of day d."""
+    ops = w.ops
+    bad_days = 0
+    for d in days:
+        snap = rec[d]
+        problems = []
+        live_day = snap["summary"][1].get("day") if snap["summary"][0] == 200 else None
+        got = pages(base, ops, as_of=d, known=d)
+        if live_day == d and got != snap["exposures"]:
+            gk = {(e["deployment_id"], e["advisory_id"]): e for e in got}
+            wk = {(e["deployment_id"], e["advisory_id"]): e for e in snap["exposures"]}
+            diff = [k for k in set(gk) | set(wk) if gk.get(k) != wk.get(k)][:3]
+            problems.append(("exposures", len(got), len(wk), [(k, gk.get(k), wk.get(k)) for k in diff]))
+        st, s = call(base, "GET", f"/summary?as_of={d}&known={d}", token=ops)
+        if live_day == d and (st, s) != snap["summary"]:
+            problems.append(("summary", s, snap["summary"]))
+        if live_day != d:
+            problems.append(("live day differs, not compared", live_day))
+        if problems:
+            bad_days += 1
+            if bad_days <= 5:
+                print(f"  day {d}: {str(problems)[:700]}")
+    return bad_days
 
 
 def compare(base, w, rec, days):
