@@ -1,0 +1,8 @@
+# DECISIONS
+
+Each entry: decision, reason (from the spec text, read literally).
+
+1. **Implementation: Python 3.12 standard library only (threaded HTTP server + SQLite).** Reason: no runtime network in the judges' container and no container runtime here; zero third-party dependencies means the clean-clone check and the Dockerfile build need nothing vendored, and the machine already has Python 3.12.
+2. **Durability: every state change and its idempotent response is committed to SQLite (synchronous=FULL) before the response is sent; requests that change state are serialized.** Reason: §2 "every response the service has sent stays true after it", including a kill without shutdown; §12 repeats recognised after restart.
+3. **`POST /tokens` body: `token`, `day`, and exactly one of `role` (value `feed` or `scanner`) or `team_id`.** Reason: §5 "names exactly one of `role`, `feed` or `scanner`, and `team_id`" read as: exactly one of `role` (feed|scanner) and `team_id`; any other `role` value (e.g. `ops`) is `422`. Ops itself is not listed as receivable ("Ops gives the feed, the scanner or a team").
+4. **Plan selection is switchable (`PLANNER=baseline` = §14 policy verbatim; default = best planner that passes all checks).** Reason: §14 / scoring measures loss against the starting policy; we need our own baseline build to compare.
