@@ -28,7 +28,7 @@ class Base(unittest.TestCase):
         self.assertEqual(self.call("POST", "/_test/reset", None, FLEET)[0], 204)
 
     def tearDown(self):
-        self.svc.store.conn.close()
+        self.svc.close()
         self.tmp.cleanup()
 
     def call(self, method, path, token, body=None, key="auto", raw=None):
@@ -48,7 +48,7 @@ class Base(unittest.TestCase):
         return res[0], (res[1] or {}).get("error", {}).get("code")
 
     def restart(self):
-        self.svc.store.conn.close()
+        self.svc.close()
         self.svc = Service(self.tmp.name)
 
     def libz(self):
@@ -396,6 +396,56 @@ class BetterPlanning(Base):
         self.assertEqual(len({(u["deployment_id"], u["package"]) for u in plan["upgrades"]}), 6)
         plan = self.call("POST", "/plans", "O", {"day": 7, "slots": 2})[1]["plan"]
         self.assertEqual(len(plan["upgrades"]), 2)
+class Indexes(Base):
+    """The incremental summary and per-deployment listing agree with a brute-force count."""
+
+    def test_random_history(self):
+        import random
+        rng = random.Random(7)
+        vers = [f"1.{i}.0" for i in range(6)]
+        for pkg in ("p", "q"):
+            for v in vers:
+                self.call("POST", "/releases", "F", {"package": pkg, "version": v, "day": 0})
+        for i in range(12):
+            lo = rng.randrange(5)
+            self.call("POST", "/advisories", "F", {
+                "advisory_id": f"A{i}", "package": rng.choice("pq"),
+                "ranges": [{"introduced": vers[lo], "fixed": vers[rng.randrange(lo + 1, 6)]}],
+                "severity": rng.choice((10, 45, 75, 95)), "likelihood": 1, "day": 0})
+        for day in range(1, 60):
+            for _ in range(3):
+                d = rng.choice(("d1", "d2", "d3"))
+                pk = [{"package": x, "version": rng.choice(vers)}
+                      for x in ("p", "q") if rng.random() < 0.8]
+                self.assertEqual(self.call("POST", f"/deployments/{d}/scans", "S",
+                                           {"day": day, "packages": pk})[0], 200)
+            if rng.random() < 0.2:
+                self.call("POST", f"/advisories/A{rng.randrange(12)}/exploited", "F",
+                          {"day": day})
+            if rng.random() < 0.2:
+                self.call("POST", f"/deployments/{rng.choice(('d1', 'd2', 'd3'))}/changes",
+                          "O", {"day": day, "criticality": rng.randint(1, 5)})
+            st = self.svc.state
+            want_risk = sum(st.weight(k, st.day) for k in st.exposures)
+            got = self.call("GET", "/summary", "O")[1]
+            self.assertEqual(got["risk"], want_risk)
+            self.assertEqual(got["open_exposures"], len(st.exposures))
+            self.assertEqual(got["overdue"],
+                             sum(1 for e in st.exposures.values() if st.day > e["fix_by"]))
+            rows, after = [], None
+            while True:
+                q = "/exposures?limit=2" + (f"&after={after}" if after else "")
+                page = self.call("GET", q, "O")[1]
+                rows += [(e["deployment_id"], e["advisory_id"]) for e in page["exposures"]]
+                if not page["has_more"]:
+                    break
+                after = "/".join(rows[-1])
+            self.assertEqual(rows, sorted(st.exposures))
+            team = [(e["deployment_id"], e["advisory_id"])
+                    for e in self.call("GET", "/exposures?limit=500", "tt1")[1]["exposures"]]
+            self.assertEqual(team, sorted(k for k in st.exposures if k[0] in ("d1", "d3")))
+        self.restart()
+        self.assertEqual(self.call("GET", "/summary", "O")[1], got)
 
 
 if __name__ == "__main__":
