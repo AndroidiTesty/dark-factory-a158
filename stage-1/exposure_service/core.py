@@ -198,7 +198,14 @@ class State:
         self.adv_ranges: dict[str, list] = {}
         self.adv_by_pkg: dict[str, list] = {}
         self.exposures: dict[tuple, dict] = {}    # (deployment_id, advisory_id) -> exposure
-        self._sorted_keys: list | None = None
+        # indexes kept in step with `exposures`
+        self.by_dep: dict[str, set] = {}          # deployment_id -> advisory ids open
+        self._dep_sorted: dict[str, list] = {}    # deployment_id -> sorted advisory ids (cache)
+        self.by_adv: dict[str, set] = {}          # advisory_id -> deployment ids open
+        # fix_by -> [open, open and exploited, sum base not exploited, sum base exploited],
+        # base = criticality x severity; enough for GET /summary without a scan
+        self.agg: dict[int, list] = {}
+        self.closer_cache: dict[str, dict] = {}   # package -> {(aid, running): target}
         self.plans: dict[int, dict] = {}
         self.idem: dict[tuple, tuple] = {}        # (caller, key) -> (method, path, hash, status, text)
         if base is not None:
@@ -208,6 +215,7 @@ class State:
             for role in ("feed", "scanner", "ops"):
                 self._give(role, base[role + "_token"])
             for d in base["deployments"]:
+                self.by_dep[d["deployment_id"]] = set()
                 self.deployments[d["deployment_id"]] = {
                     "deployment_id": d["deployment_id"], "team_id": d["team_id"],
                     "criticality": d["criticality"], "windows": list(d["windows"]),
@@ -222,19 +230,50 @@ class State:
         self.caller_token[caller] = token
         self.ever_tokens.add(token)
 
-    def sorted_keys(self) -> list:
-        if self._sorted_keys is None:
-            self._sorted_keys = sorted(self.exposures)
-        return self._sorted_keys
+    def dep_aids(self, did: str) -> list:
+        """The advisory ids of `did`'s open exposures, sorted."""
+        got = self._dep_sorted.get(did)
+        if got is None:
+            got = self._dep_sorted[did] = sorted(self.by_dep[did])
+        return got
+
+    def sorted_deps(self) -> list:
+        got = getattr(self, "_sorted_deps", None)
+        if got is None:
+            got = self._sorted_deps = sorted(self.deployments)
+        return got
+
+    def _agg(self, key: tuple, sign: int) -> None:
+        e = self.exposures[key]
+        adv = self.advisories[key[1]]
+        b = self.agg.get(e["fix_by"])
+        if b is None:
+            b = self.agg[e["fix_by"]] = [0, 0, 0, 0]
+        base = self.deployments[key[0]]["criticality"] * adv["severity"]
+        b[0] += sign
+        if adv["exploited_day"] is not None:
+            b[1] += sign
+            b[3] += sign * base
+        else:
+            b[2] += sign * base
+        if b[0] == 0:
+            del self.agg[e["fix_by"]]
 
     def _open(self, key: tuple, package: str, version: str, day: int, severity: int) -> None:
         self.exposures[key] = {"package": package, "version": version, "opened_day": day,
                                "fix_by": day + fix_by_delta(severity)}
-        self._sorted_keys = None
+        self.by_dep[key[0]].add(key[1])
+        self._dep_sorted.pop(key[0], None)
+        self.by_adv.setdefault(key[1], set()).add(key[0])
+        self._agg(key, 1)
 
     def _close(self, key: tuple) -> None:
-        if self.exposures.pop(key, None) is not None:
-            self._sorted_keys = None
+        if key in self.exposures:
+            self._agg(key, -1)
+            del self.exposures[key]
+            self.by_dep[key[0]].discard(key[1])
+            self._dep_sorted.pop(key[0], None)
+            self.by_adv[key[1]].discard(key[0])
 
     # -- events (each is a JSON-able dict; `apply` must be deterministic)
     def apply(self, ev: dict) -> None:
@@ -243,6 +282,7 @@ class State:
             pkg, ver = ev["package"], ev["version"]
             bisect.insort(self.releases.setdefault(pkg, []), (parse_version(ver), ver))
             self.release_set.add((pkg, ver))
+            self.closer_cache.pop(pkg, None)
         elif kind == "advisory":
             a = ev["advisory"]
             aid, pkg = a["advisory_id"], a["package"]
@@ -256,7 +296,13 @@ class State:
                 if v is not None and inside(parse_version(v), ranges):
                     self._open((did, aid), pkg, v, day, a["severity"])
         elif kind == "exploited":
-            self.advisories[ev["advisory_id"]]["exploited_day"] = ev["day"]
+            aid = ev["advisory_id"]
+            keys = [(did, aid) for did in self.by_adv.get(aid, ())]
+            for key in keys:
+                self._agg(key, -1)
+            self.advisories[aid]["exploited_day"] = ev["day"]
+            for key in keys:
+                self._agg(key, 1)
         elif kind == "scan":
             did, day = ev["deployment_id"], ev["day"]
             dep = self.deployments[did]
@@ -279,7 +325,12 @@ class State:
         elif kind == "change":
             dep = self.deployments[ev["deployment_id"]]
             if "criticality" in ev:
+                keys = [(ev["deployment_id"], aid) for aid in self.by_dep[ev["deployment_id"]]]
+                for key in keys:
+                    self._agg(key, -1)
                 dep["criticality"] = ev["criticality"]
+                for key in keys:
+                    self._agg(key, 1)
             if "windows" in ev:
                 dep["windows"] = list(ev["windows"])
         elif kind == "token":
@@ -331,8 +382,21 @@ class Store:
         self.conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.execute("PRAGMA synchronous=FULL")
+        # checkpoints run on a background thread, not inside a request's commit
+        self.conn.execute("PRAGMA wal_autocheckpoint=0")
+        self.path = path
         self.conn.execute("CREATE TABLE IF NOT EXISTS log ("
                           "seq INTEGER PRIMARY KEY AUTOINCREMENT, doc TEXT NOT NULL)")
+
+    def checkpoint_forever(self, stop: threading.Event, every: float = 1.0) -> None:
+        conn = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
+        conn.execute("PRAGMA busy_timeout=100")
+        while not stop.wait(every):
+            try:
+                conn.execute("PRAGMA wal_checkpoint(PASSIVE)")
+            except sqlite3.Error:
+                pass
+        conn.close()
 
     def load(self) -> list:
         return [json.loads(r[0]) for r in self.conn.execute("SELECT doc FROM log ORDER BY seq")]
@@ -424,11 +488,23 @@ class Service:
         self.applied = self.durable = 0
         self.committing = False
         self.planner_mode = planner_mode
+        self._stop = threading.Event()
+        self._checkpointer = threading.Thread(target=self.store.checkpoint_forever,
+                                              args=(self._stop,), daemon=True)
+        self._checkpointer.start()
+
+    def close(self) -> None:
+        """Stop the checkpointer and close the database (tests; the server never stops)."""
+        self._stop.set()
+        self._checkpointer.join()
+        self.store.conn.close()
 
     # -- entry point
     def handle(self, method: str, target: str, headers, body: bytes) -> Response:
         path, _, query = target.partition("?")
         parts = [unquote(p) for p in path.split("/")[1:]]
+        if parts == ["health"] and method == "GET":
+            return ok(200, {"status": "ok"})      # reflects no state: never waits
         with self.lock:
             try:
                 resp = self._route(method, parts, path, query, headers, body)
@@ -778,38 +854,47 @@ class Service:
             if not re.fullmatch(r"[0-9]{1,6}", text) or not 1 <= int(text) <= 500:
                 raise bad("limit must be an integer from 1 to 500")
             limit = int(text)
-        start = 0
-        keys = self.state.sorted_keys()
+        after = None
         if "after" in params:
             pieces = params["after"][0].split("/")
             if len(pieces) != 2 or not all(ID_RE.fullmatch(p) for p in pieces):
                 raise bad("after must be <deployment_id>/<advisory_id>")
-            start = bisect.bisect_right(keys, (pieces[0], pieces[1]))
+            after = (pieces[0], pieces[1])
+        st = self.state
+        dids = [only] if only is not None else st.sorted_deps()
+        first = 0
+        if after is not None:
+            first = bisect.bisect_left(dids, after[0])
         out, has_more = [], False
-        deps = self.state.deployments
-        for i in range(start, len(keys)):
-            k = keys[i]
-            if only is not None and k[0] != only:
+        for i in range(first, len(dids)):
+            did = dids[i]
+            if after is not None and did < after[0]:
                 continue
-            if team is not None and deps[k[0]]["team_id"] != team:
+            if team is not None and st.deployments[did]["team_id"] != team:
                 continue
-            if len(out) == limit:
-                has_more = True
+            aids = st.dep_aids(did)
+            j = bisect.bisect_right(aids, after[1]) if after is not None and did == after[0] \
+                else 0
+            for aid in aids[j:]:
+                if len(out) == limit:
+                    has_more = True
+                    break
+                out.append(st.exposure_view((did, aid)))
+            if has_more:
                 break
-            out.append(self.state.exposure_view(k))
         return ok(200, {"exposures": out, "has_more": has_more})
 
     def _summary(self) -> Response:
         st = self.state
         d = st.day
         open_n = overdue = exploited = risk = 0
-        for key, e in st.exposures.items():
-            open_n += 1
-            if d > e["fix_by"]:
-                overdue += 1
-            if st.advisories[key[1]]["exploited_day"] is not None:
-                exploited += 1
-            risk += st.weight(key, d)
+        for fix_by, (n, n_expl, base_plain, base_expl) in st.agg.items():
+            late = d > fix_by
+            open_n += n
+            exploited += n_expl
+            if late:
+                overdue += n
+            risk += (base_plain + 10 * base_expl) * (5 if late else 1)
         return ok(200, {"day": d, "open_exposures": open_n, "overdue": overdue,
                         "exploited_open": exploited, "risk": risk})
 

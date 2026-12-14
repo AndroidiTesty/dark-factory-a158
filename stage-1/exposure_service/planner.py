@@ -8,38 +8,55 @@ from __future__ import annotations
 
 def closer(state, did: str, aid: str):
     """The oldest released version newer than the one `did` runs that lies outside every
-    range of advisory `aid`, or None."""
-    e = state.exposures[(did, aid)]
-    pkg = e["package"]
+    range of advisory `aid`, or None. Cached per package until its next release."""
+    pkg = state.advisories[aid]["package"]
     running = state.deployments[did]["packages"].get(pkg)
     if running is None:
         return None
+    cache = state.closer_cache.setdefault(pkg, {})
+    key = (aid, running)
+    if key in cache:
+        return cache[key]
     from .core import inside, parse_version  # local import: core imports this module
     rv = parse_version(running)
     ranges = state.adv_ranges[aid]
+    found = None
     for vt, text in state.releases.get(pkg, ()):
         if vt > rv and not inside(vt, ranges):
-            return text
-    return None
+            found = text
+            break
+    cache[key] = found
+    return found
 
 
 def baseline(state, day: int, slots: int) -> list:
+    """Spec §14, verbatim."""
+    if slots == 0:
+        return []
     weekday = day % 7
     candidates = []
-    for key in state.sorted_keys():
-        did, aid = key
-        if weekday not in state.deployments[did]["windows"]:
+    for did in state.sorted_deps():
+        dep = state.deployments[did]
+        if weekday not in dep["windows"] or not state.by_dep[did]:
             continue
-        target = closer(state, did, aid)
-        if target is None:
-            continue
-        candidates.append((-state.weight(key, day), did, aid, target))
+        crit = dep["criticality"]
+        for aid in state.by_dep[did]:
+            target = closer(state, did, aid)
+            if target is None:
+                continue
+            adv = state.advisories[aid]
+            w = crit * adv["severity"]
+            if adv["exploited_day"] is not None and adv["exploited_day"] <= day:
+                w *= 10
+            if day > state.exposures[(did, aid)]["fix_by"]:
+                w *= 5
+            candidates.append((-w, did, aid, target))
     candidates.sort()
     upgrades, done = [], set()
     for _, did, aid, target in candidates:
         if len(upgrades) >= slots:
             break
-        pkg = state.exposures[(did, aid)]["package"]
+        pkg = state.advisories[aid]["package"]
         if (did, pkg) in done:
             continue
         done.add((did, pkg))
