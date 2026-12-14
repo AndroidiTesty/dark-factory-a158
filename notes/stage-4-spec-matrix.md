@@ -53,3 +53,22 @@ Probes: `notes/probes/stage4_probes.py`, `stage4_import.py`, `asof_live.py --sta
 - S4-1 **fixed**: fresh service 25,608 K → 25,632 K after `day: 100000` and after `day: 2**63` (both 201), watched by a
   500 MB kill guard; `/summary?as_of=2**63-5` answers 200 with `day` exact. (fb574fe still had it: 25 → 52 MB for 100,000.)
 - S4-2 **fixed**: `/acceptances` with `advisory_id` `"a/b"`, `""`, 65 chars, `7` → 422 ×4.
+
+## Run 2 — a09009f (tag `stage-4-safe`), port 8403 (baseline 8413, stage-3 tag 8303)
+
+- Probes on a09009f: stage-4 116/116, import 22/22, stage-3 255/255, stage-1 293/294 and stage-2 681/682 (both the known
+  probe artefacts: C6 late scan now legal, EC2 exact dict), edges (non-huge) 17/17, wrong-type sweep 0 × 500.
+- `asof_live.py --stage 4 --profile interrupted --seed 4` (90 days): every day read back with `as_of=d&known=d` equals the
+  live end-of-day exposures (all pages) and summary: **0 mismatches**; `world_4.audit(days="all")` ok; slowest call
+  0.532 s of 46,771 (machine otherwise idle; under the 1 s limit, above the team's 0.5 s target).
+- world_4 loss (baseline vs default, same commit), audits clean:
+
+| Seed | Profile | Baseline | Default | quarter_score | Slowest (cand.) |
+|---|---|---|---|---|---|
+| 1 | standard | 266,019,955 | 140,406,866 | 47.2 | 0.156 s |
+| 1 | shared | 359,249,288 | 167,131,532 | 53.5 | 0.094 s |
+| 1 | staggered | 342,080,249 | 146,865,848 | 57.1 | 0.094 s |
+| 1 | interrupted | 379,239,963 | 202,472,346 | 46.6 | 0.078 s |
+| 8 | standard, largest | 755,871,978 | 319,059,981 | 57.8 | 0.219 s |
+
+  Standard seed 1 matches the Builder's −47.2 %. Baseline service slowest 0.735 s once (shared).

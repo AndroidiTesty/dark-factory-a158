@@ -66,8 +66,8 @@ def main():
                 if bad <= 5:
                     print(f"MISMATCH day {day} {part}: live {str(live[day][part])[:300]} / as_of {str(past[part])[:300]}")
     sim.audit(world, days="all")
-    print(f"stage {a.stage} profile {a.profile} seed {a.seed}: {len(live)} days x 3 parts compared, {bad} mismatches; "
-          f"world_3.audit(days='all') ok; slowest {service.slowest:.3f}s over {service.calls} calls")
+    print(f"stage {a.stage} profile {a.profile} seed {a.seed}: {len(live)} days compared (exposures, summary{", deployments" if a.stage == 3 else ""}), {bad} mismatches; "
+          f"world_{a.stage}.audit(days='all') ok; slowest {service.slowest:.3f}s over {service.calls} calls")
 
 
 if __name__ == "__main__":
