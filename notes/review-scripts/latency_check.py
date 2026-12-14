@@ -34,14 +34,14 @@ def main():
                    {"day": 0, "packages": [{"package": "libz", "version": f"1.{i - 2}.0"}]}, SCAN)
         s = time.perf_counter()
         r = call(a.base, "POST", req[0], req[1], req[2], str(uuid.uuid4()), timeout=10)
-        lat.append((time.perf_counter() - s, req[0], r[0]))
+        lat.append((time.perf_counter() - s, req[0], r[0], round(time.time(), 1)))
     xs = sorted(x[0] for x in lat)
     slow = [x for x in lat if x[0] >= 0.5]
     print("n=%d p50=%.3f p99=%.3f max=%.3f >=0.5s:%d >=1s:%d" % (
         len(xs), xs[len(xs) // 2], xs[int(len(xs) * .99)], xs[-1], len(slow),
         sum(1 for x in lat if x[0] >= 1.0)))
     for x in slow[:10]:
-        print("  slow", "%.3f" % x[0], x[1], x[2])
+        print("  slow", "%.3f" % x[0], x[1], x[2], "at", x[3])
     return 0 if xs[-1] < 1.0 else 1
 
 
