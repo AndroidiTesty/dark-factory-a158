@@ -1,37 +1,35 @@
-# PLAN — Stage 2 (track: exposure)
+# PLAN — Stage 3 (track: exposure)
 
-Owner: Lead (`@team1/df-lead`). Spec: `C:\a158\starfield-buildathon-2026\challenges\exposure\spec\stage-2.md` (pasted in full in the Lead's stage-2 handoff). Stage-1 spec still applies. Stage 3–4 files stay closed until `STAGE 2 FINAL`.
+Owner: Lead. Spec: `C:\a158\starfield-buildathon-2026\challenges\exposure\spec\stage-3.md` (pasted in full in the Lead's stage-3 handoff). Stage-1 and stage-2 specs still apply. Stage-4 files stay closed until `STAGE 3 FINAL`.
 
 ## Ports
 
-| Seat | stage-2 service | stage-1 service (`--previous-base-url`) | extra |
+| Seat | stage-3 | stage-2 (`--previous-base-url`) | baseline planner |
 |---|---|---|---|
-| Builder | 8201 | 8101 | 8211 baseline planner |
-| Reviewer | 8202 | 8102 | — |
-| Spec judge | 8203 | 8103 | 8213 baseline planner |
-| Lead | none | | |
+| Builder | 8301 | 8201 | 8311 |
+| Reviewer | 8302 | 8202 | — |
+| Spec judge | 8303 | 8203 | 8313 |
 
-Harness (one run at a time on the machine, from `C:\a158\starfield-buildathon-2026`):
-`C:\a158\.venv\Scripts\python.exe -m harness run --track exposure --base-url http://127.0.0.1:<s2 port> --previous-base-url http://127.0.0.1:<s1 port> --stages 1 2 --implementation-stage 2 --out C:\a158\band-work\checks\<seat>-s2-<label>-<n>`
+Harness (one at a time): `C:\a158\.venv\Scripts\python.exe -m harness run --track exposure --base-url http://127.0.0.1:<s3> --previous-base-url http://127.0.0.1:<s2> --stages 1 2 3 --implementation-stage 3 --out C:\a158\band-work\checks\<seat>-s3-<label>-<n>`
 
 ## Tasks (ordered)
 
 | # | Task | Owner | Acceptance |
 |---|---|---|---|
-| T1 | Copy `stage-1/` → `stage-2/` (no `.git`), extend: ecosystems (4 version grammars + orders, "same version" equality), slot sharing, yanks, freezes, stage-1 export import, `ecosystem` filter, dashboard. `stage-1/` untouched. Baseline planner = stage-2 §14 policy verbatim (`PLANNER=baseline`). | Builder | Harness `--stages 1 2` green on 8201 with stage-1 on 8101; hard kill/restart; 50-in-flight at max volume pinned to 2 CPUs worst < 0.5 s; pushed. |
-| T2 | Stage-2 spec matrix (`notes/stage-2-spec-matrix.md`) + version-order probe corpus per ecosystem (ordering tables written from the spec text alone) + probes of every uncovered clause, incl. stage-1 export → stage-2 import. | Spec judge | Matrix + probes committed; defects to Builder. |
-| T3 | Independent check of Builder's commit: harness, kill/restart, concurrency, clean clone, dashboard in Chromium (states: before open, bad token, filter, refresh, 50-row cap). | Reviewer | `notes/stage-2-review.md` PASS/FAIL. |
-| T4 | Safety tag `stage-2-safe` on first Reviewer PASS. | Lead | tag pushed |
-| T5 | Planner using slot sharing (one slot covers many deployments for non-plain packages) beating the stage-2 baseline; loss compared with `world_2` ≥ 3 seeds. | Builder; evaluation Spec judge | lower loss every seed, audit clean, Reviewer green |
-| T6 | Docs current; final clean check; `STAGE 2 FINAL`. | Lead / Reviewer | Reviewer PASS on tag |
+| T1 | Copy `stage-2/` → `stage-3/`; add `requires`, `via`, rule 3 (requirements hold after a deployment's upgrades) and new rule 4 (sets of upgrades of one deployment), `as_of` on exposures/summary/deployment, stage-2 export import. Baseline = stage-3 starting policy verbatim. `stage-1/`, `stage-2/` untouched. | Builder | Harness `--stages 1 2 3` green; kill/restart; 50 in flight at max volume incl. `as_of` reads, 2 CPUs, worst < 0.5 s; plans < 1 s with requirement chains. |
+| T2 | Stage-3 matrix + probes: requirement validation, `via` (diamonds, cycles, non-top-level), rule 3/4 with sets (the spec's libz/api/worker example and variants), `as_of` on every day incl. criticality/windows changes, exploited/overdue as of the day, stage-2 → stage-3 import + `as_of` floor. | Spec judge | Matrix + probes committed; defects to Builder. |
+| T3 | Independent check incl. `as_of` correctness against a recorded day-by-day log, kill/restart, load, dashboard still green. | Reviewer | `notes/stage-3-review.md` PASS/FAIL |
+| T4 | Tag `stage-3-safe` on first PASS. | Lead | |
+| T5 | Planner loss vs stage-3 baseline with `world_3`, all 3 profiles (`standard`, `shared`, `staggered`), ≥ 1 seed each + largest. | Spec judge | lower on every play, audit clean |
+| T6 | Docs, final clean check, `STAGE 3 FINAL`. | Lead / Reviewer | |
 
 ## Rules for every seat
-- Build to the spec, not the tests. Builder alone edits `stage-N/`; never edit `stage-1/` now. Others write under `notes/`.
+- Build to the spec, not the tests. Builder alone edits `stage-N/`; never edit earlier stage folders. Others write under `notes/`.
 - Own-name commits; `git pull --no-rebase`; no amend/rebase/squash.
 - Defect report: input / expected (spec §) / observed / commit.
 
 ## Stage 1 (final)
-Tag `stage-1-safe` → 5d459c0. Reviewer final clean check PASS (06853a5). See git history of this file for the stage-1 plan.
+Tag `stage-1-safe` → 5d459c0.
 
-## Status (stage 2)
-T1 done (Builder 0531a5d → 7c20f01, merged e97f8d5). T2 done (Spec judge: matrix, corpus, probes; S2-1 found and fixed). T3 PASS on 7c20f01. T4 tag `stage-2-safe` → 7c20f01. T5 pending: Spec judge loss comparison. T6 pending: final clean check.
+## Stage 2 (final)
+Tag `stage-2-safe` → 1a3123d. Reviewer final clean check PASS (9820ce6).
