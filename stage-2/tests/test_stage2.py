@@ -47,6 +47,31 @@ class Ecosystems(Base):
                                              ("wren", "libz", "1.1.0"))),
                          (422, "validation_failed"))
 
+    def test_wrong_types_where_a_version_is_expected(self):
+        self.rel("wren", "libz", "1.0.0")
+        for bad in ([1, 2], {"a": 1}, 1, None, True):
+            for path, body in (
+                    ("/releases", {"ecosystem": "wren", "package": "libz", "version": bad,
+                                   "day": 0}),
+                    ("/yanks", {"ecosystem": "wren", "package": "libz", "version": bad,
+                                "day": 0}),
+                    ("/advisories", {"advisory_id": "A", "ecosystem": "wren",
+                                     "package": "libz", "severity": 1, "likelihood": 1,
+                                     "day": 0, "ranges": [{"introduced": bad, "fixed": None}]}),
+                    ("/advisories", {"advisory_id": "A", "ecosystem": "wren",
+                                     "package": "libz", "severity": 1, "likelihood": 1,
+                                     "day": 0, "ranges": [{"introduced": None, "fixed": bad}]}),
+                    ("/deployments/d1/scans", {"day": 0, "packages": [
+                        {"ecosystem": "wren", "package": "libz", "version": bad}]})):
+                if bad is None and path == "/advisories":
+                    continue
+                self.assertEqual(self.code(self.call("POST", path, "F" if path != (
+                    "/deployments/d1/scans") else "S", body)), (422, "validation_failed"),
+                    (path, bad))
+        for bad in ([1], {"x": 1}, 3):
+            self.assertEqual(self.call("POST", "/releases", "F", {
+                "ecosystem": bad, "package": "libz", "version": "1.0.0", "day": 0})[0], 422)
+
     def test_same_version_written_two_ways(self):
         self.rel("heron", "libz", "2.0")
         self.assertEqual(self.code(self.call("POST", "/releases", "F", {

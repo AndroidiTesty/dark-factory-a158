@@ -99,9 +99,16 @@ def _crane(text):
 _PARSERS = {"plain": _plain, "wren": _wren, "heron": _heron, "crane": _crane}
 
 
+def key(ecosystem, text) -> tuple | None:
+    # type checks before the cache: lists and dicts are not hashable (and not versions)
+    if not isinstance(text, str) or not isinstance(ecosystem, str):
+        return None
+    return _key(ecosystem, text)
+
+
 @functools.lru_cache(maxsize=200_000)
-def key(ecosystem: str, text) -> tuple | None:
-    if not isinstance(text, str) or len(text) > LONGEST or not text.isascii():
+def _key(ecosystem: str, text: str) -> tuple | None:
+    if len(text) > LONGEST or not text.isascii():
         return None
     parser = _PARSERS.get(ecosystem)
     return None if parser is None else parser(text)
