@@ -20,6 +20,7 @@ def main():
     ap.add_argument("--base", default="http://127.0.0.1:8102")
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--advisories", type=int, default=200)
+    ap.add_argument("--history", type=int, default=0, help="days of churn before the rounds (100 rescans/day)")
     ap.add_argument("--asof", action="store_true", help="stage 3: half the reads use as_of=0 (the past)")
     ap.add_argument("--eco", default=None, help="stage 2: heron/wren/crane packages instead of plain")
     a = ap.parse_args()
@@ -45,12 +46,17 @@ def main():
     for d in deps:
         call(base, "POST", f"/deployments/{d}/scans", {"day": 0, "packages": [
             E({"package": p, "version": V(0)}) for p in pk]}, SCAN, str(uuid.uuid4()))
+    for h in range(1, a.history + 1):
+        for j in range(100):
+            d = deps[(h * 37 + j) % len(deps)]
+            call(base, "POST", f"/deployments/{d}/scans", {"day": h, "packages": [
+                E({"package": p, "version": V((h + j) % 2)}) for p in pk]}, SCAN, str(uuid.uuid4()))
     print("seeded")
 
     worst_all = 0.0
     bad_all = []
     for rnd in range(a.rounds):
-        day = rnd + 1
+        day = a.history + rnd + 1
         jobs = []
         for i in range(50):
             k = i % 7
