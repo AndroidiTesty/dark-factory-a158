@@ -121,7 +121,7 @@ class Basics(Base):
 class Validation(Base):
     def test_versions(self):
         for v in ("1.2", "01.0.0", "1.0.0.0", "1.0.0 ", "a.b.c", "1234567890.0.0", "-1.0.0",
-                  "１.0.0", "1.0.0\n"):
+                  "ďĽ‘.0.0", "1.0.0\n"):
             self.assertEqual(self.code(self.call("POST", "/releases", "F",
                                                  {"package": "libz", "version": v, "day": 0})),
                              (422, "validation_failed"), v)
@@ -444,6 +444,13 @@ class Indexes(Base):
             team = [(e["deployment_id"], e["advisory_id"])
                     for e in self.call("GET", "/exposures?limit=500", "tt1")[1]["exposures"]]
             self.assertEqual(team, sorted(k for k in st.exposures if k[0] in ("d1", "d3")))
+            if day % 3 == 0:
+                from exposure_service import planner
+                for slots in (1, 2, 4, 100):
+                    self.assertEqual(planner.baseline(st, day, slots),
+                                     planner.baseline_reference(st, day, slots), (day, slots))
+                    self.assertEqual(planner.better(st, day, slots),
+                                     planner.better(st, day, slots, share=False), (day, slots))
         self.restart()
         self.assertEqual(self.call("GET", "/summary", "O")[1], got)
 

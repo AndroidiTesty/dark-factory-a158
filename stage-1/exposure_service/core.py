@@ -13,6 +13,7 @@ import os
 import re
 import sqlite3
 import threading
+import time
 from urllib.parse import parse_qs, unquote
 
 from . import planner
@@ -25,6 +26,7 @@ EXPORT_FORMAT = "exposure-service/stage-1/v1"
 _MAC_KEY = b"exposure-service export seal v1 (not a secret; detects foreign documents)"
 
 MUTATING_ROLES = {"feed", "scanner", "ops"}
+TIMING = bool(os.environ.get("DEBUG_TIMING"))   # log requests slower than 0.1 s
 
 
 class ApiError(Exception):
@@ -207,6 +209,8 @@ class State:
         self.agg: dict[int, list] = {}
         self.closer_cache: dict[str, dict] = {}   # package -> {(aid, running): target}
         self.target_cache: dict[str, dict] = {}   # package -> planner targets (planner.py)
+        self.class_cache: dict[str, dict] = {}    # package -> {running: ranked} (planner.py)
+        self.pair_fix: dict[tuple, dict] = {}     # (deployment, package) -> {aid: fix_by}
         self.plans: dict[int, dict] = {}
         self.idem: dict[tuple, tuple] = {}        # (caller, key) -> (method, path, hash, status, text)
         if base is not None:
@@ -261,8 +265,9 @@ class State:
             del self.agg[e["fix_by"]]
 
     def _open(self, key: tuple, package: str, version: str, day: int, severity: int) -> None:
-        self.exposures[key] = {"package": package, "version": version, "opened_day": day,
-                               "fix_by": day + fix_by_delta(severity)}
+        e = self.exposures[key] = {"package": package, "version": version, "opened_day": day,
+                                   "fix_by": day + fix_by_delta(severity)}
+        self.pair_fix.setdefault((key[0], package), {})[key[1]] = e["fix_by"]
         self.by_dep[key[0]].add(key[1])
         self._dep_sorted.pop(key[0], None)
         self.by_adv.setdefault(key[1], set()).add(key[0])
@@ -271,6 +276,10 @@ class State:
     def _close(self, key: tuple) -> None:
         if key in self.exposures:
             self._agg(key, -1)
+            pair = (key[0], self.exposures[key]["package"])
+            del self.pair_fix[pair][key[1]]
+            if not self.pair_fix[pair]:
+                del self.pair_fix[pair]
             del self.exposures[key]
             self.by_dep[key[0]].discard(key[1])
             self._dep_sorted.pop(key[0], None)
@@ -285,6 +294,7 @@ class State:
             self.release_set.add((pkg, ver))
             self.closer_cache.pop(pkg, None)
             self.target_cache.pop(pkg, None)
+            self.class_cache.pop(pkg, None)
         elif kind == "advisory":
             a = ev["advisory"]
             aid, pkg = a["advisory_id"], a["package"]
@@ -293,6 +303,7 @@ class State:
             self.adv_ranges[aid] = ranges
             self.adv_by_pkg.setdefault(pkg, []).append(aid)
             self.target_cache.pop(pkg, None)
+            self.class_cache.pop(pkg, None)
             day = a["published_day"]
             for did, dep in self.deployments.items():
                 v = dep["packages"].get(pkg)
@@ -304,6 +315,7 @@ class State:
             for key in keys:
                 self._agg(key, -1)
             self.advisories[aid]["exploited_day"] = ev["day"]
+            self.class_cache.pop(self.advisories[aid]["package"], None)
             for key in keys:
                 self._agg(key, 1)
         elif kind == "scan":
@@ -508,14 +520,21 @@ class Service:
         parts = [unquote(p) for p in path.split("/")[1:]]
         if parts == ["health"] and method == "GET":
             return ok(200, {"status": "ok"})      # reflects no state: never waits
+        t0 = time.perf_counter()
         with self.lock:
+            t1 = time.perf_counter()
             try:
                 resp = self._route(method, parts, path, query, headers, body)
             except ApiError as e:
                 resp = err(e)
             seen = self.applied
+        t2 = time.perf_counter()
         # nothing leaves before everything it may reflect is on disk (spec §2)
         self._wait_durable(seen)
+        if TIMING and time.perf_counter() - t0 > 0.1:
+            print(f"slow {method} {path}: lock wait {1000 * (t1 - t0):.0f} ms, work "
+                  f"{1000 * (t2 - t1):.0f} ms, disk wait "
+                  f"{1000 * (time.perf_counter() - t2):.0f} ms", flush=True)
         return resp
 
     # -- group commit: state changes are applied in memory under `lock`, queued in order,

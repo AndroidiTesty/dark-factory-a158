@@ -43,8 +43,79 @@ def closer(state, did: str, aid: str):
     return found
 
 
+def _classes(state, pkg: str, running: str) -> list:
+    """The exposures any deployment running `pkg` at `running` has (spec §1 rule 2: exactly
+    the advisories of `pkg` whose ranges hold `running`) that some release closes, as
+    [(severity x exploit factor, advisory id, oldest closing release)] sorted by the first
+    descending, then the id. Cached per package; a release, advisory or exploit flag on the
+    package clears it."""
+    cache = state.class_cache.setdefault(pkg, {})
+    got = cache.get(running)
+    if got is not None:
+        return got
+    core = _core()
+    rv = core.parse_version(running)
+    got = []
+    for aid in state.adv_by_pkg.get(pkg, ()):
+        ranges = state.adv_ranges[aid]
+        if not core.inside(rv, ranges):
+            continue
+        target = None
+        for vt, text in state.releases.get(pkg, ()):
+            if vt > rv and not core.inside(vt, ranges):
+                target = text
+                break
+        if target is None:
+            continue
+        adv = state.advisories[aid]
+        sevx = adv["severity"] * (10 if adv["exploited_day"] is not None else 1)
+        got.append((sevx, aid, target))
+    got.sort(key=lambda r: (-r[0], r[1]))
+    cache[running] = got
+    return got
+
+
 def baseline(state, day: int, slots: int) -> list:
-    """Spec §14, verbatim."""
+    """Spec §14. Taking ranked exposures in order and skipping a (deployment, package) that
+    already has an upgrade is the same as ranking each pair by its highest-ranked exposure,
+    so only that exposure per pair is found (`baseline_reference` is the literal form)."""
+    if slots == 0:
+        return []
+    weekday = day % 7
+    exposures = state.exposures
+    pair_fix = state.pair_fix
+    ranked = []
+    for did in state.sorted_deps():
+        dep = state.deployments[did]
+        if weekday not in dep["windows"] or not state.by_dep[did]:
+            continue
+        crit = dep["criticality"]
+        for pkg, running in dep["packages"].items():
+            classes = _classes(state, pkg, running)
+            if not classes:
+                continue
+            if min(pair_fix[(did, pkg)].values()) >= day:
+                # nothing overdue on this pair: the first-ranked exposure is the best
+                sevx, aid, target = classes[0]
+                ranked.append((-crit * sevx, did, aid, pkg, target))
+                continue
+            best = None       # (weight, advisory id, target)
+            for sevx, aid, target in classes:
+                if best is not None and sevx * 5 < best[0]:
+                    break
+                w = sevx * (5 if day > exposures[(did, aid)]["fix_by"] else 1)
+                if best is None or w > best[0] or (w == best[0] and aid < best[1]):
+                    best = (w, aid, target)
+            if best is not None:
+                ranked.append((-crit * best[0], did, best[1], pkg, best[2]))
+    ranked.sort()
+    return [{"deployment_id": did, "package": pkg, "version": target}
+            for _, did, _, pkg, target in ranked[:slots]]
+
+
+def baseline_reference(state, day: int, slots: int) -> list:
+    """Spec §14 as literally written: rank every candidate exposure. Kept as the
+    reference the fast `baseline` is tested against."""
     if slots == 0:
         return []
     weekday = day % 7
@@ -147,40 +218,64 @@ def _targets(state, pkg: str, running: str, open_aids: tuple) -> list:
     return got
 
 
-def better(state, day: int, slots: int) -> list:
+def _best(state, days: "_Day", day: int, crit: int, pkg: str, running: str,
+          fix_bys: dict):
+    """(value, target) of the best upgrade of one (deployment, package) whose open
+    exposures are `fix_bys` (advisory id -> fix-by day), or None when nothing closes."""
+    core = _core()
+    targets = _targets(state, pkg, running, tuple(sorted(fix_bys)))
+    if not targets:
+        return None
+    vals = {a: days.value(crit, a, f) for a, f in fix_bys.items()}
+    best = None
+    for vt, text, closed, opened in targets:
+        gain = sum(vals[a] for a in closed)
+        for a in opened:
+            gain -= days.value(crit, a, day + core.fix_by_delta(
+                state.advisories[a]["severity"]))
+        rank = (gain, vt)
+        if best is None or rank > best[0]:
+            best = (rank, text)
+    return best[0][0], best[1]
+
+
+def better(state, day: int, slots: int, share: bool = True) -> list:
+    """The shipped planner; `share=False` computes every pair on its own (test reference)."""
     if slots == 0:
         return []
-    core = _core()
     weekday = day % 7
     days = _Day(state, day)
+    shared: dict = {}            # (pkg, running, lateness) -> best for criticality 1
+    pair_fix = state.pair_fix
     scored = []      # (-value, did, pkg, target)
     for did in state.sorted_deps():
         dep = state.deployments[did]
         if weekday not in dep["windows"] or not state.by_dep[did]:
             continue
         crit = dep["criticality"]
-        by_pkg: dict = {}
-        for aid in state.by_dep[did]:
-            by_pkg.setdefault(state.advisories[aid]["package"], []).append(aid)
-        for pkg, aids in by_pkg.items():
-            running = dep["packages"].get(pkg)
-            if running is None:
+        for pkg, running in dep["packages"].items():
+            fix_bys = pair_fix.get((did, pkg))
+            if not fix_bys:
                 continue
-            aids.sort()
-            targets = _targets(state, pkg, running, tuple(aids))
-            if not targets:
-                continue
-            vals = {a: days.value(crit, a, state.exposures[(did, a)]["fix_by"]) for a in aids}
-            best = None
-            for vt, text, closed, opened in targets:
-                gain = sum(vals[a] for a in closed)
-                for a in opened:
-                    gain -= days.value(crit, a, day + core.fix_by_delta(
-                        state.advisories[a]["severity"]))
-                rank = (gain, vt)
-                if best is None or rank > best[0]:
-                    best = (rank, text)
-            scored.append((-best[0][0], did, pkg, best[1]))
+            # an exposure's value depends on its fix-by day only through the first day of
+            # the horizon on which it is overdue (0..HORIZON); when that is the same for every
+            # exposure of the pair, the value is criticality x an amount shared by every
+            # deployment running this package at this version (spec §1 rule 2)
+            lo, hi = min(fix_bys.values()), max(fix_bys.values())
+            late_lo = min(HORIZON, max(0, lo - day + 1))
+            late_hi = min(HORIZON, max(0, hi - day + 1))
+            if share and late_lo == late_hi:
+                key = (pkg, running, late_lo)
+                if key not in shared:
+                    shared[key] = _best(state, days, day, 1, pkg, running,
+                                        {a: day - 1 + late_lo for a in fix_bys})
+                got = shared[key]
+                if got is not None:
+                    got = (crit * got[0], got[1])
+            else:
+                got = _best(state, days, day, crit, pkg, running, fix_bys)
+            if got is not None:
+                scored.append((-got[0], did, pkg, got[1]))
     scored.sort()
     return [{"deployment_id": did, "package": pkg, "version": target}
             for _, did, pkg, target in scored[:slots]]
