@@ -125,3 +125,10 @@ Interpretations observed (spec silent, consistent with §4 order + §12 "include
 
 Probes on 870cbac default: 294/294 + 23/23 (one V2 probe had asserted the §14 oldest-version pick, which the
 spec does not require; relaxed to "any numerically newer closing version").
+
+## Recheck — s5-planner 3954b6f (= main fb809e8 stage-1/ tree)
+
+- Probes: `probe_stage1.py` 294/294, `probe_stage1_edges.py` 23/23; `latency_after_reset.py` worst 0.078 s.
+- `compare_loss.py` (3954b6f baseline on 8113 vs default on 8103), audits clean, every loss identical to 870cbac:
+  seed 1 71,929,400 → 37,536,392 (47.8); seed 2 71,666,129 → 32,760,235 (54.3); seed 3 79,355,806 → 35,350,251 (55.5);
+  seed 8 largest 223,017,303 → 99,854,665 (55.2). Slowest call: default ≤ 0.094 s; baseline 0.547 s once (largest profile).
