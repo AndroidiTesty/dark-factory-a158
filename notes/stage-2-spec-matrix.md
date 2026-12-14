@@ -57,3 +57,10 @@ Owner: Spec judge. Source: `challenges/exposure/spec/stage-2.md` (+ stage-1 spec
   `500 {"error":{"code":"internal","message":"unhashable type: 'list'"}}`. Fields: `/releases` version, `/yanks` version,
   `/advisories` ranges[].introduced / fixed, `/deployments/{id}/scans` packages[].version (10 cases, `stage2_types.py`).
   Stage-1 tag answers 422 for the same input, so this is a stage-2 regression.
+
+## Recheck — s2-service 7c20f01 (S2-1 fix)
+
+- `git diff 28edba7 7c20f01 -- stage-1 stage-2`: only `stage-2/exposure_service/versions.py` (+ a unit test); stage-1/ unchanged.
+- `stage2_types.py`: 500s: 0 (the one "ODD" line is valid input `windows: [1, 2]` → 200). S2-1 **fixed**.
+- Targeted reruns on 7c20f01: stage-1 `versions` 40/40, stage-2 `ecosystems` 55/55. The rest of the service is byte-identical
+  to 28edba7/0531a5d's code paths probed in run 1 (682/682, import 35/35).
