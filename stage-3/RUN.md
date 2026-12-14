@@ -43,3 +43,10 @@ python -m unittest discover -s stage-3/tests
 - `POST /_test/import` accepts this service's exports and the stage-1 service's exports
   (every package `plain`).
 - `DEBUG_TIMING=1` logs requests slower than 0.1 s with lock wait / work / disk wait.
+
+## Stage 3 notes
+
+- Releases carry `requires`; exposures carry `via`; `GET /exposures`, `/summary` and
+  `/deployments/{id}` take `as_of` (the state at the end of an earlier day).
+- `POST /_test/import` accepts this service's exports and the stage-2 and stage-1 services'
+  exports; after an earlier stage's document, `as_of` must be at least its last day.

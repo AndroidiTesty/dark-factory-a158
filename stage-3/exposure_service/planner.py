@@ -194,17 +194,16 @@ def _pair_gains(state, day: int, share: bool = True) -> dict:
             if not fix_bys:
                 continue
             # an exposure's value depends on its fix-by day only through the first day of
-            # the horizon on which it is overdue; when that is the same for the whole pair,
-            # gains are criticality x amounts shared by every deployment running this
-            # package at this version (stage 1 §1 rule 2)
-            lo, hi = min(fix_bys.values()), max(fix_bys.values())
-            late_lo = min(HORIZON, max(0, lo - day + 1))
-            late_hi = min(HORIZON, max(0, hi - day + 1))
-            if share and late_lo == late_hi:
-                key = (pk, running, late_lo)
+            # the horizon on which it is overdue; gains are criticality x amounts shared by
+            # every deployment running this package at this version (stage 1 §1 rule 2)
+            # whose exposures have the same such days
+            if share:
+                late = tuple(sorted((a, min(HORIZON, max(0, f - day + 1)))
+                                    for a, f in fix_bys.items()))
+                key = (pk, running, late)
                 if key not in shared:
                     shared[key] = _gains(state, days, day, 1, pk, running,
-                                         {a: day - 1 + late_lo for a in fix_bys})
+                                         {a: day - 1 + lf for a, lf in late})
                 gains = [(crit * g, k, t) for g, k, t in shared[key]]
             else:
                 gains = _gains(state, days, day, crit, pk, running, fix_bys)
@@ -226,6 +225,7 @@ class _Plan:
         self.used = 0
         self._running: dict = {}     # did -> {pk: key}
         self._rev: dict = {}         # did -> {dep pk: [(holder pk, ranges)]}
+        self._bcache: dict = {}      # (did, upgrades planned for it, extra) -> broken()
         self.order: list = []        # (did, pk) in the order added
 
     def running(self, did: str) -> dict:
@@ -261,9 +261,16 @@ class _Plan:
     def broken(self, did: str, extra: dict):
         """The first requirement on or of an upgraded package that would not hold once the
         deployment's planned upgrades and `extra` are carried out: (holder, dep, ranges), or
-        None."""
-        core = _core()
+        None. Remembered until the deployment's planned upgrades change (they only grow)."""
         mine = self.ups.get(did, {})
+        ckey = (did, len(mine), frozenset((p, kt[0]) for p, kt in extra.items()))
+        got = self._bcache.get(ckey, self)
+        if got is self:
+            got = self._bcache[ckey] = self._broken(did, mine, extra)
+        return got
+
+    def _broken(self, did: str, mine: dict, extra: dict):
+        core = _core()
         moved = {**mine, **extra}
         running = self.running(did)
         reqs = self.state.release_reqs
@@ -299,7 +306,7 @@ class _Plan:
         return [_upgrade(did, pk, self.ups[did][pk][1]) for did, pk in self.order]
 
 
-def _candidates(state, day: int) -> list:
+def _candidates(state, day: int, plan=None) -> list:
     """The starting policy's list: open exposures on deployments plannable today that some
     available newer release would close, ranked by weight, then deployment, then advisory:
     [(did, aid, pk, closers)]."""
@@ -309,10 +316,11 @@ def _candidates(state, day: int) -> list:
         if not state.by_dep[did] or not plannable(state, did, day):
             continue
         crit = dep["criticality"]
+        planned = plan.ups.get(did, ()) if plan is not None else ()
         for pk, running in dep["packages"].items():
             fix = state.pair_fix.get((did, pk))
-            if not fix:
-                continue
+            if not fix or pk in planned:
+                continue        # a planned pair is skipped by every walk anyway
             for sevx, aid, closers in _classes(state, pk, running):
                 w = crit * sevx * (5 if day > fix[aid] else 1)
                 rows.append((-w, did, aid, pk, closers))
@@ -484,7 +492,7 @@ def better(state, day: int, slots: int, share: bool = True) -> list:
                 plan.add(did, {pk: (k, t)})
                 taken_pairs.add(pair)
                 break
-    _complete(plan, _candidates(state, day))
+    _complete(plan, _candidates(state, day, plan))
     return plan.upgrades()
 
 
