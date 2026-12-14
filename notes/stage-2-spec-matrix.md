@@ -1,0 +1,48 @@
+# Stage 2 spec matrix (track: exposure)
+
+Owner: Spec judge. Source: `challenges/exposure/spec/stage-2.md` (+ stage-1 spec, still in force).
+"Shipped" = covered by `test/stage_2/test_sample.py` (incl. its 14-day `world_2` quarter + audit).
+`partial` = happy path only; probed as `no`. Probe scripts: `notes/probes/stage2_*.py`; version corpus:
+`notes/probes/stage2_corpus.py` (written from the spec text alone).
+
+| # | Part | Clause | Expected behaviour | Shipped | Probe |
+|---|---|---|---|---|---|
+| EC1 | Ecosystems | 4 ecosystems; package = (ecosystem, name) | same name in two ecosystems = two packages: separate releases, advisories, exposures | partial | |
+| EC2 | Ecosystems | `ecosystem` optional on release, advisory, scan entry; absent = `plain` | records show `"ecosystem":"plain"` | partial | |
+| EC3 | Ecosystems | Unknown ecosystem → 422 | `pip`, `""`, `Plain`, null, 1 on release / advisory / scan entry / yank | partial (release) | |
+| EC4 | Ecosystems | Records carry ecosystem | release, advisory (POST + GET + exploited), deployment packages, exposure, plan upgrade, yank | partial | |
+| EC5 | Ecosystems | Deployment `packages` order | by ecosystem name, then package name (string compare) | partial | |
+| EC6 | Ecosystems | `GET /exposures?ecosystem=` | filters; other value → 422; combines with deployment_id, limit, after | no | |
+| VE1 | Versions | Grammar per ecosystem | corpus valid → 201, invalid → 422 for release, range bound, scan, yank | partial | |
+| VE2 | Versions | > 64 chars → 422 | e.g. valid-looking wren with long build metadata (65 chars) | no | |
+| VE3 | Versions | Range bounds in advisory's ecosystem | heron-only text in a crane advisory → 422; introduced < fixed in that order, `same` bounds → 422 | no | |
+| VE4 | Versions | Order per ecosystem | corpus ordered lists: each adjacent pair (a < b) gives exposed / not exposed correctly | partial (1 pair each) | |
+| VE5 | Versions | Same version, different text | re-release → 409 already_released; scan/yank/range use order; records keep request text | partial (heron 2.0/2.0.0) | |
+| VE6 | Versions | Records keep text | release as released, ranges as published, packages + exposure version as scanned, upgrade as planned | partial | |
+| W1 | wren | pre-release numeric ids must be numbers (no leading 0); build ids may have leading zeros | `1.0.0-01` 422, `1.0.0+01` 201 | no | |
+| W2 | wren | numeric id newer than alphanumeric (spec, not semver) | `1.0.0-a` < `1.0.0-1`; `alpha.beta` < `alpha.1` | no | |
+| W3 | wren | build metadata ignored | `1.0.0+a` same as `1.0.0` | no | |
+| H1 | heron | epoch, 1–5 release numbers, ≤1 suffix | `1.2.3.4.5` ok, `1.2.3.4.5.6` 422, `2.0rc1.post1` 422 | no | |
+| H2 | heron | shorter release padded with zeros | `1` = `1.0` = `1.0.0` = `0!1` | partial | |
+| H3 | heron | suffix order dev < a < b < rc < none < post | | no | |
+| C1 | crane | chars, digits runs ≤ 9 (leading zeros ok), upstream starts with digit, no `-` in parts | | no | |
+| C2 | crane | missing revision = `0` | `1.0` = `1.0-0` | no | |
+| C3 | crane | run compare: `~` < end < letters < `.` < `+`; letters as strings | `1.0~~`<`1.0~`<`1.0~a`<`1.0`<`1.0a`<`1.0.1`<`1.0+1` | partial (`~`) | |
+| PL1 | Plans | non-plain upgrades of one package to the same version share a slot (also when written differently) | 3 deployments → 1 slot | partial | |
+| PL2 | Plans | plain upgrades one slot each | slots=1, two plain deps → 1 upgrade | no | |
+| PL3 | Plans | Rule 4 counts slots | fewer slots used only when no allowed upgrade would close an open exposure | partial | |
+| Y1 | Yanks | feed only; 200 echo with release as released; ecosystem optional | 403 others; answer version = release text | partial | |
+| Y2 | Yanks | unreleased → 409 unknown_release; already yanked (any spelling) → 409 already_yanked | | no | |
+| Y3 | Yanks | Idempotency-Key, stale_time, day rises | | no | |
+| Y4 | Yanks | never planned after yank, any spelling; scan may still report yanked | | partial | |
+| F1 | Freezes | team (own) or ops; 201 echo; unknown / other team's → 404; feed/scanner → 403 | | partial | |
+| F2 | Freezes | from ≥ day, until ≥ from else 422 (DECISIONS 8) | | no | |
+| F3 | Freezes | Idempotency-Key, stale_time | | no | |
+| F4 | Freezes | frozen from..until inclusive → no upgrade, whatever windows | | no | |
+| U1 | Upgrades | import stage-1 export → 204, every package plain | | no | |
+| U2 | Upgrades | quarter continues: day, tokens, exposures, plans, keys | | no | |
+| U3 | Upgrades | completed responses replayed exactly (byte-identical, DECISIONS 10) | | no | |
+| U4 | Upgrades | own stage-2 export round trip; foreign → 422 unchanged | | no | |
+| D1 | Dashboard | testids, hidden before open, error on bad token, filter, ≤50 rows, no other hosts | | partial | Reviewer (#7) |
+| BP | Starting policy | baseline = stage-2 policy (yanks, freezes, slot sharing, pass over) | | partial | via compare_loss |
+| S1 | Stage 1 | every stage-1 clause still holds | rerun stage-1 probes against stage-2 | no | |
