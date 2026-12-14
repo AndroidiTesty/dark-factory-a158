@@ -34,3 +34,16 @@ Probes: `notes/probes/stage4_probes.py`, `stage4_import.py`, `asof_live.py --sta
 | U2 | Import | scan dated before the document's highest day → stale_time (even within 14); `known` below it → 422 | | no | |
 | BP | Policy | baseline = stage-3 policy minus accepted exposures | | partial | compare_loss |
 | S123 | Earlier | earlier-stage probes still pass | | no | |
+
+## Probe run 1 — s4-service 048339e (port 8403; stage-3 tag on 8303)
+
+- `stage4_probes.py` 115/116; `stage4_import.py` 22/22 (replays byte-identical, new fields null, scan floor, known floor).
+- Earlier stages on stage 4: stage-1 293/294 (C6 "stale + unknown_release" is now a legal late scan — probe artefact),
+  stage-2 681/682 (EC2 exact-dict artefact), stage-3 255/255, wrong-type sweep 0 × 500.
+- **DEFECT S4-1 (§3 days are any integer ≥ 0; §2 memory 3 GiB):** memory grows linearly with the jump in the highest
+  accepted day: day 0 → 100,000 takes the process from 24 MB to 49 MB (~0.25 KB per skipped day); a release with
+  `"day": 9223372036854775808` (2**63, the stage-1 edge probe) never answers and the process grew past 7 GB before I killed it.
+  Stage-3 tag (e1d1192) and stage-2 tag: flat at 24 MB for the same jumps — stage-4 regression.
+- **DEFECT S4-2 (§3 ids, §4 body before state):** `POST /acceptances` with an invalid `advisory_id` (`"a/b"`, 65 chars,
+  `""`) answers `409 not_exposed` instead of `422 validation_failed`.
+- Process note: `probe_stage1_edges.py` now runs the huge-day case only with `--huge` (it exhausted the machine twice).

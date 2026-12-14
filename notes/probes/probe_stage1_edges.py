@@ -73,7 +73,14 @@ def idem_extra():
     print("INFO same body reordered keys:", a[0], b[0], p.code(b[1]))
 
 
-for fn in (huge_days, numbers, import_tamper, idem_extra):
+# huge_days sends day 2**63 / 10**30: a service whose memory grows with the day gap can exhaust
+# the machine. Run it only with --huge, and alone.
+FILTER = [a for a in sys.argv[2:] if not a.startswith("--")]
+CHOSEN = [huge_days] if "--huge" in sys.argv else []
+CHOSEN += [numbers, import_tamper, idem_extra]
+for fn in CHOSEN:
+    if FILTER and FILTER[0] not in fn.__name__:
+        continue
     print("==", fn.__name__)
     try:
         fn()
