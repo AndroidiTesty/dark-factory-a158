@@ -1,0 +1,844 @@
+"""Exposure stage 1: request handling, state and durable log.
+
+Every state change (and every recorded idempotent response) is one JSON document appended
+to an SQLite log and committed before the response leaves. On start the log is replayed.
+"""
+from __future__ import annotations
+
+import bisect
+import hashlib
+import hmac
+import json
+import os
+import re
+import sqlite3
+import threading
+from urllib.parse import parse_qs, unquote
+
+from . import planner
+
+ID_RE = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
+PKG_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+VER_RE = re.compile(r"(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})")
+
+EXPORT_FORMAT = "exposure-service/stage-1/v1"
+_MAC_KEY = b"exposure-service export seal v1 (not a secret; detects foreign documents)"
+
+MUTATING_ROLES = {"feed", "scanner", "ops"}
+
+
+class ApiError(Exception):
+    def __init__(self, status: int, code: str, message: str = ""):
+        super().__init__(message or code)
+        self.status, self.code, self.message = status, code, message or code
+
+
+def bad(message: str) -> ApiError:
+    return ApiError(422, "validation_failed", message)
+
+
+# ---------------------------------------------------------------- validation helpers
+
+def is_int(v) -> bool:
+    return type(v) is int  # noqa: E721  (bool is not an integer here)
+
+
+def need_obj(v, required: tuple, optional: tuple = (), what: str = "body") -> dict:
+    if not isinstance(v, dict):
+        raise bad(f"{what} must be an object")
+    for name in required:
+        if name not in v:
+            raise bad(f"{what}: missing field {name}")
+    extra = set(v) - set(required) - set(optional)
+    if extra:
+        raise bad(f"{what}: unknown field {sorted(extra)[0]}")
+    return v
+
+
+def need_day(v) -> int:
+    if not is_int(v) or v < 0:
+        raise bad("day must be an integer 0 or more")
+    return v
+
+
+def need_int(v, lo: int, hi: int, name: str) -> int:
+    if not is_int(v) or v < lo or v > hi:
+        raise bad(f"{name} must be an integer from {lo} to {hi}")
+    return v
+
+
+def need_id(v, name: str) -> str:
+    if not isinstance(v, str) or not ID_RE.fullmatch(v):
+        raise bad(f"{name} is not a valid id")
+    return v
+
+
+def need_pkg(v) -> str:
+    if not isinstance(v, str) or not PKG_RE.fullmatch(v):
+        raise bad("package is not a valid package name")
+    return v
+
+
+def parse_version(v) -> tuple | None:
+    if not isinstance(v, str):
+        return None
+    m = VER_RE.fullmatch(v)
+    if not m:
+        return None
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+
+
+def need_version(v, name: str = "version") -> tuple:
+    t = parse_version(v)
+    if t is None:
+        raise bad(f"{name} is not a valid version")
+    return t
+
+
+def need_windows(v) -> list:
+    if not isinstance(v, list) or not v:
+        raise bad("windows must be a non-empty list")
+    for w in v:
+        if not is_int(w) or w < 0 or w > 6:
+            raise bad("windows entries must be integers from 0 to 6")
+    if len(set(v)) != len(v):
+        raise bad("windows entries must be distinct")
+    return list(v)
+
+
+def need_ranges(v) -> list:
+    if not isinstance(v, list) or not 1 <= len(v) <= 10:
+        raise bad("ranges must hold 1 to 10 ranges")
+    out = []
+    for r in v:
+        need_obj(r, ("introduced", "fixed"), (), "range")
+        intro = None if r["introduced"] is None else need_version(r["introduced"], "introduced")
+        fixed = None if r["fixed"] is None else need_version(r["fixed"], "fixed")
+        if intro is not None and fixed is not None and not intro < fixed:
+            raise bad("introduced must be older than fixed")
+        out.append((intro, fixed))
+    return out
+
+
+def parse_ranges(raw: list) -> list:
+    return [(None if r["introduced"] is None else parse_version(r["introduced"]),
+             None if r["fixed"] is None else parse_version(r["fixed"])) for r in raw]
+
+
+def inside(v: tuple, ranges: list) -> bool:
+    for intro, fixed in ranges:
+        if (intro is None or v >= intro) and (fixed is None or v < fixed):
+            return True
+    return False
+
+
+def fix_by_delta(severity: int) -> int:
+    if severity >= 90:
+        return 7
+    if severity >= 70:
+        return 30
+    if severity >= 40:
+        return 90
+    return 180
+
+
+def validate_reset(body) -> dict:
+    need_obj(body, ("teams", "deployments", "feed_token", "scanner_token", "ops_token"))
+    tokens = []
+    for name in ("feed_token", "scanner_token", "ops_token"):
+        if not isinstance(body[name], str) or not body[name]:
+            raise bad(f"{name} must be a non-empty string")
+        tokens.append(body[name])
+    if not isinstance(body["teams"], list):
+        raise bad("teams must be a list")
+    team_ids = set()
+    for t in body["teams"]:
+        need_obj(t, ("team_id", "token"), (), "team")
+        need_id(t["team_id"], "team_id")
+        if t["team_id"] in team_ids:
+            raise bad("team ids must be unique")
+        team_ids.add(t["team_id"])
+        if not isinstance(t["token"], str) or not t["token"]:
+            raise bad("team token must be a non-empty string")
+        tokens.append(t["token"])
+    if len(set(tokens)) != len(tokens):
+        raise bad("tokens must be unique")
+    if not isinstance(body["deployments"], list):
+        raise bad("deployments must be a list")
+    dep_ids = set()
+    for d in body["deployments"]:
+        need_obj(d, ("deployment_id", "team_id", "criticality", "windows"), (), "deployment")
+        need_id(d["deployment_id"], "deployment_id")
+        if d["deployment_id"] in dep_ids:
+            raise bad("deployment ids must be unique")
+        dep_ids.add(d["deployment_id"])
+        if not isinstance(d["team_id"], str) or d["team_id"] not in team_ids:
+            raise bad("deployment team_id is not a listed team")
+        need_int(d["criticality"], 1, 5, "criticality")
+        need_windows(d["windows"])
+    return body
+
+
+# ---------------------------------------------------------------- state
+
+class State:
+    """The whole service state in memory, rebuilt from the log on start."""
+
+    def __init__(self, base: dict | None):
+        self.base = base
+        self.day = 0
+        self.teams: dict[str, dict] = {}
+        self.deployments: dict[str, dict] = {}
+        self.tokens: dict[str, str] = {}          # token -> caller
+        self.caller_token: dict[str, str] = {}    # caller -> token
+        self.ever_tokens: set[str] = set()
+        self.releases: dict[str, list] = {}       # package -> sorted [(tuple, text)]
+        self.release_set: set = set()             # (package, text)
+        self.advisories: dict[str, dict] = {}
+        self.adv_ranges: dict[str, list] = {}
+        self.adv_by_pkg: dict[str, list] = {}
+        self.exposures: dict[tuple, dict] = {}    # (deployment_id, advisory_id) -> exposure
+        self._sorted_keys: list | None = None
+        self.plans: dict[int, dict] = {}
+        self.idem: dict[tuple, tuple] = {}        # (caller, key) -> (method, path, hash, status, text)
+        if base is not None:
+            for t in base["teams"]:
+                self.teams[t["team_id"]] = {"team_id": t["team_id"]}
+                self._give("team:" + t["team_id"], t["token"])
+            for role in ("feed", "scanner", "ops"):
+                self._give(role, base[role + "_token"])
+            for d in base["deployments"]:
+                self.deployments[d["deployment_id"]] = {
+                    "deployment_id": d["deployment_id"], "team_id": d["team_id"],
+                    "criticality": d["criticality"], "windows": list(d["windows"]),
+                    "packages": {}, "last_scan_day": None}
+
+    # -- helpers
+    def _give(self, caller: str, token: str) -> None:
+        old = self.caller_token.get(caller)
+        if old is not None:
+            self.tokens.pop(old, None)
+        self.tokens[token] = caller
+        self.caller_token[caller] = token
+        self.ever_tokens.add(token)
+
+    def sorted_keys(self) -> list:
+        if self._sorted_keys is None:
+            self._sorted_keys = sorted(self.exposures)
+        return self._sorted_keys
+
+    def _open(self, key: tuple, package: str, version: str, day: int, severity: int) -> None:
+        self.exposures[key] = {"package": package, "version": version, "opened_day": day,
+                               "fix_by": day + fix_by_delta(severity)}
+        self._sorted_keys = None
+
+    def _close(self, key: tuple) -> None:
+        if self.exposures.pop(key, None) is not None:
+            self._sorted_keys = None
+
+    # -- events (each is a JSON-able dict; `apply` must be deterministic)
+    def apply(self, ev: dict) -> None:
+        kind = ev["k"]
+        if kind == "release":
+            pkg, ver = ev["package"], ev["version"]
+            bisect.insort(self.releases.setdefault(pkg, []), (parse_version(ver), ver))
+            self.release_set.add((pkg, ver))
+        elif kind == "advisory":
+            a = ev["advisory"]
+            aid, pkg = a["advisory_id"], a["package"]
+            self.advisories[aid] = dict(a)
+            ranges = parse_ranges(a["ranges"])
+            self.adv_ranges[aid] = ranges
+            self.adv_by_pkg.setdefault(pkg, []).append(aid)
+            day = a["published_day"]
+            for did, dep in self.deployments.items():
+                v = dep["packages"].get(pkg)
+                if v is not None and inside(parse_version(v), ranges):
+                    self._open((did, aid), pkg, v, day, a["severity"])
+        elif kind == "exploited":
+            self.advisories[ev["advisory_id"]]["exploited_day"] = ev["day"]
+        elif kind == "scan":
+            did, day = ev["deployment_id"], ev["day"]
+            dep = self.deployments[did]
+            new = dict(ev["packages"])
+            old = dep["packages"]
+            dep["packages"] = new
+            dep["last_scan_day"] = day
+            for pkg in set(old) | set(new):
+                v = new.get(pkg)
+                vt = parse_version(v) if v is not None else None
+                for aid in self.adv_by_pkg.get(pkg, ()):
+                    key = (did, aid)
+                    if vt is not None and inside(vt, self.adv_ranges[aid]):
+                        if key in self.exposures:
+                            self.exposures[key]["version"] = v
+                        else:
+                            self._open(key, pkg, v, day, self.advisories[aid]["severity"])
+                    else:
+                        self._close(key)
+        elif kind == "change":
+            dep = self.deployments[ev["deployment_id"]]
+            if "criticality" in ev:
+                dep["criticality"] = ev["criticality"]
+            if "windows" in ev:
+                dep["windows"] = list(ev["windows"])
+        elif kind == "token":
+            self._give(ev["caller"], ev["token"])
+        elif kind == "plan":
+            self.plans[ev["day"]] = {"day": ev["day"], "slots": ev["slots"],
+                                     "upgrades": ev["upgrades"]}
+        elif kind == "none":
+            pass
+        else:
+            raise ValueError(f"unknown event {kind}")
+        if "day" in ev and ev.get("ok"):
+            self.day = max(self.day, ev["day"])
+        rec = ev.get("i")
+        if rec is not None:
+            self.idem[(rec[0], rec[1])] = tuple(rec[2:])
+
+    # -- views
+    def deployment_view(self, did: str) -> dict:
+        d = self.deployments[did]
+        return {"deployment_id": did, "team_id": d["team_id"], "criticality": d["criticality"],
+                "windows": list(d["windows"]),
+                "packages": [{"package": p, "version": d["packages"][p]}
+                             for p in sorted(d["packages"])],
+                "last_scan_day": d["last_scan_day"]}
+
+    def exposure_view(self, key: tuple) -> dict:
+        e = self.exposures[key]
+        return {"deployment_id": key[0], "advisory_id": key[1], "package": e["package"],
+                "version": e["version"], "opened_day": e["opened_day"], "fix_by": e["fix_by"],
+                "exploited": self.advisories[key[1]]["exploited_day"] is not None,
+                "overdue": self.day > e["fix_by"]}
+
+    def weight(self, key: tuple, day: int) -> int:
+        e = self.exposures[key]
+        adv = self.advisories[key[1]]
+        w = self.deployments[key[0]]["criticality"] * adv["severity"]
+        if adv["exploited_day"] is not None and adv["exploited_day"] <= day:
+            w *= 10
+        if day > e["fix_by"]:
+            w *= 5
+        return w
+
+
+# ---------------------------------------------------------------- durable log
+
+class Store:
+    def __init__(self, path: str):
+        self.conn = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        self.conn.execute("PRAGMA journal_mode=WAL")
+        self.conn.execute("PRAGMA synchronous=FULL")
+        self.conn.execute("CREATE TABLE IF NOT EXISTS log ("
+                          "seq INTEGER PRIMARY KEY AUTOINCREMENT, doc TEXT NOT NULL)")
+
+    def load(self) -> list:
+        return [json.loads(r[0]) for r in self.conn.execute("SELECT doc FROM log ORDER BY seq")]
+
+    def append_many(self, docs: list) -> None:
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            self.conn.executemany("INSERT INTO log (doc) VALUES (?)",
+                                  [(dumps(d),) for d in docs])
+            self.conn.execute("COMMIT")
+        except BaseException:
+            self.conn.execute("ROLLBACK")
+            raise
+
+    def replace(self, docs: list) -> None:
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            self.conn.execute("DELETE FROM log")
+            self.conn.executemany("INSERT INTO log (doc) VALUES (?)",
+                                  [(dumps(d),) for d in docs])
+            self.conn.execute("COMMIT")
+        except BaseException:
+            self.conn.execute("ROLLBACK")
+            raise
+
+
+def dumps(obj) -> str:
+    return json.dumps(obj, separators=(",", ":"), ensure_ascii=False)
+
+
+def canonical(obj) -> str:
+    return json.dumps(obj, separators=(",", ":"), sort_keys=True, ensure_ascii=False)
+
+
+def _reject_constant(name):
+    raise ValueError(f"invalid JSON constant {name}")
+
+
+def parse_json(raw: bytes):
+    try:
+        text = raw.decode("utf-8")
+        return json.loads(text, parse_constant=_reject_constant)
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        raise bad("body is not valid JSON") from None
+
+
+def build_state(log: list) -> State:
+    if not log:
+        return State(None)
+    first = log[0]
+    if first.get("k") != "base":
+        raise ValueError("log does not start with a base")
+    state = State(first["reset"])
+    for ev in log[1:]:
+        state.apply(ev)
+    return state
+
+
+def seal(log: list) -> str:
+    return hmac.new(_MAC_KEY, canonical(log).encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+# ---------------------------------------------------------------- the service
+
+class Response:
+    __slots__ = ("status", "text")
+
+    def __init__(self, status: int, text: str | None):
+        self.status, self.text = status, text
+
+
+def ok(status: int, obj) -> Response:
+    return Response(status, dumps(obj))
+
+
+def err(e: ApiError) -> Response:
+    return Response(e.status, dumps({"error": {"code": e.code, "message": e.message}}))
+
+
+class Service:
+    def __init__(self, data_dir: str, planner_mode: str = "default"):
+        os.makedirs(data_dir, exist_ok=True)
+        self.store = Store(os.path.join(data_dir, "exposure.sqlite3"))
+        self.log = self.store.load()
+        self.state = build_state(self.log)
+        self.lock = threading.Lock()
+        self.cv = threading.Condition(threading.Lock())
+        self.pending: list = []
+        self.applied = self.durable = 0
+        self.committing = False
+        self.planner_mode = planner_mode
+
+    # -- entry point
+    def handle(self, method: str, target: str, headers, body: bytes) -> Response:
+        path, _, query = target.partition("?")
+        parts = [unquote(p) for p in path.split("/")[1:]]
+        with self.lock:
+            try:
+                resp = self._route(method, parts, path, query, headers, body)
+            except ApiError as e:
+                resp = err(e)
+            seen = self.applied
+        # nothing leaves before everything it may reflect is on disk (spec §2)
+        self._wait_durable(seen)
+        return resp
+
+    # -- group commit: state changes are applied in memory under `lock`, queued in order,
+    # and written in batches (one fsync per batch); every response waits for its batch.
+    def _enqueue(self, ev: dict) -> None:
+        with self.cv:
+            self.pending.append(ev)
+            self.applied += 1
+
+    def _wait_durable(self, seq: int) -> None:
+        with self.cv:
+            while self.durable < seq:
+                if self.committing or not self.pending:
+                    self.cv.wait()
+                    continue
+                batch, self.pending = self.pending, []
+                target = self.applied
+                self.committing = True
+                self.cv.release()
+                try:
+                    self.store.append_many(batch)
+                except BaseException:  # pylint: disable=broad-exception-caught
+                    # memory is ahead of disk: never answer from it; restart from the log
+                    os._exit(70)
+                finally:
+                    self.cv.acquire()
+                self.committing = False
+                self.durable = target
+                self.cv.notify_all()
+
+    def _drain(self) -> None:
+        """Called under `lock`: everything queued is on disk."""
+        self._wait_durable(self.applied)
+
+    def _route(self, method, parts, path, query, headers, body) -> Response:
+        n = len(parts)
+        if parts == ["health"]:
+            self._method(method, "GET")
+            return ok(200, {"status": "ok"})
+        if n == 2 and parts[0] == "_test":
+            if parts[1] == "reset":
+                self._method(method, "POST")
+                return self._reset(body)
+            if parts[1] == "export":
+                self._method(method, "GET")
+                return self._export()
+            if parts[1] == "import":
+                self._method(method, "POST")
+                return self._import(body)
+            raise ApiError(404, "not_found", "no such endpoint")
+        if parts == ["tokens"]:
+            self._method(method, "POST")
+            return self._mutate(headers, path, body, ("ops",), None, self._v_token, self._x_token)
+        if parts == ["releases"]:
+            self._method(method, "POST")
+            return self._mutate(headers, path, body, ("feed",), None, self._v_release,
+                                self._x_release)
+        if parts == ["advisories"]:
+            self._method(method, "POST")
+            return self._mutate(headers, path, body, ("feed",), None, self._v_advisory,
+                                self._x_advisory)
+        if n == 2 and parts[0] == "advisories":
+            self._method(method, "GET")
+            self._auth(headers, ("ops",))
+            adv = self.state.advisories.get(parts[1])
+            if adv is None:
+                raise ApiError(404, "not_found", "unknown advisory")
+            return ok(200, {"advisory": dict(adv)})
+        if n == 3 and parts[0] == "advisories" and parts[2] == "exploited":
+            self._method(method, "POST")
+            aid = parts[1]
+
+            def check_path():
+                if aid not in self.state.advisories:
+                    raise ApiError(404, "not_found", "unknown advisory")
+                return aid
+            return self._mutate(headers, path, body, ("feed",), check_path, self._v_exploited,
+                                self._x_exploited)
+        if n == 2 and parts[0] == "deployments":
+            self._method(method, "GET")
+            caller = self._auth(headers, ("ops", "team"))
+            did = parts[1]
+            self._visible(caller, did)
+            return ok(200, {"deployment": self.state.deployment_view(did)})
+        if n == 3 and parts[0] == "deployments" and parts[2] in ("scans", "changes"):
+            self._method(method, "POST")
+            did = parts[1]
+
+            def check_dep():
+                if did not in self.state.deployments:
+                    raise ApiError(404, "not_found", "unknown deployment")
+                return did
+            if parts[2] == "scans":
+                return self._mutate(headers, path, body, ("scanner",), check_dep, self._v_scan,
+                                    self._x_scan)
+            return self._mutate(headers, path, body, ("ops",), check_dep, self._v_change,
+                                self._x_change)
+        if parts == ["exposures"]:
+            self._method(method, "GET")
+            caller = self._auth(headers, ("ops", "team"))
+            return self._exposures(caller, query)
+        if parts == ["plans"]:
+            self._method(method, "POST")
+            return self._mutate(headers, path, body, ("ops",), None, self._v_plan, self._x_plan)
+        if parts == ["summary"]:
+            self._method(method, "GET")
+            self._auth(headers, ("ops",))
+            return self._summary()
+        raise ApiError(404, "not_found", "no such endpoint")
+
+    @staticmethod
+    def _method(method: str, allowed: str) -> None:
+        if method != allowed:
+            raise ApiError(405, "method_not_allowed", f"use {allowed}")
+
+    # -- auth
+    def _auth(self, headers, allowed: tuple) -> str:
+        value = headers.get("Authorization")
+        token = None
+        if value is not None:
+            scheme, _, rest = value.strip().partition(" ")
+            if scheme.lower() == "bearer" and rest.strip():
+                token = rest.strip()
+        caller = self.state.tokens.get(token) if token is not None else None
+        if caller is None:
+            raise ApiError(401, "unauthenticated", "missing or unknown token")
+        kind = "team" if caller.startswith("team:") else caller
+        if kind not in allowed:
+            raise ApiError(403, "forbidden", "this caller may not make this call")
+        return caller
+
+    def _visible(self, caller: str, did: str) -> None:
+        dep = self.state.deployments.get(did)
+        if dep is None or (caller.startswith("team:") and dep["team_id"] != caller[5:]):
+            raise ApiError(404, "not_found", "unknown deployment")
+
+    # -- the generic state-changing request (spec §4 order, §12 idempotency)
+    def _mutate(self, headers, path, raw, roles, check_path, validate, execute) -> Response:
+        caller = self._auth(headers, roles)
+        key = headers.get("Idempotency-Key")
+        key_ok = key is not None and 1 <= len(key) <= 200
+        try:
+            target = check_path() if check_path else None
+            if not key_ok:
+                raise bad("Idempotency-Key header of 1 to 200 characters is required")
+            body = parse_json(raw)
+            args = validate(body, target)
+        except ApiError as e:
+            if key_ok and (caller, key) not in self.state.idem:
+                try:
+                    h = hashlib.sha256(canonical(parse_json(raw)).encode()).hexdigest()
+                except ApiError:
+                    h = "raw:" + hashlib.sha256(raw).hexdigest()
+                self._commit({"k": "none"}, caller, key, path, h, err(e))
+            return err(e)
+        h = hashlib.sha256(canonical(body).encode()).hexdigest()
+        seen = self.state.idem.get((caller, key))
+        if seen is not None:
+            method, spath, shash, status, text = seen
+            if spath == path and shash == h:
+                return Response(status, text)
+            raise ApiError(409, "idempotency_key_reuse", "key used for a different request")
+        day = body["day"]
+        if day < self.state.day:
+            resp = err(ApiError(409, "stale_time", f"day {day} is before {self.state.day}"))
+            self._commit({"k": "none"}, caller, key, path, h, resp)
+            return resp
+        try:
+            ev, make_response = execute(args, day)
+        except ApiError as e:
+            resp = err(e)
+            self._commit({"k": "none"}, caller, key, path, h, resp)
+            return resp
+        ev["day"] = day
+        ev["ok"] = True
+        # apply first so the response describes the new state, then commit both together
+        self.state.apply(ev)
+        resp = make_response()
+        self._commit(ev, caller, key, path, h, resp, applied=True)
+        return resp
+
+    def _commit(self, ev, caller, key, path, h, resp: Response, applied=False) -> None:
+        rec = [caller, key, "POST", path, h, resp.status, resp.text]
+        ev["i"] = rec
+        self._enqueue(ev)
+        if applied:
+            self.state.idem[(caller, key)] = tuple(rec[2:])
+        else:
+            self.state.apply(ev)
+        self.log.append(ev)
+
+    # -- validators: (body, path target) -> args ; executors: (args, day) -> (event, response fn)
+    def _v_token(self, body, _):
+        need_obj(body, ("token", "day"), ("role", "team_id"))
+        need_day(body["day"])
+        if not isinstance(body["token"], str) or not body["token"]:
+            raise bad("token must be a non-empty string")
+        if ("role" in body) == ("team_id" in body):
+            raise bad("name exactly one of role and team_id")
+        if "role" in body:
+            if body["role"] not in ("feed", "scanner"):
+                raise bad("role must be feed or scanner")
+        else:
+            need_id(body["team_id"], "team_id")
+        return body
+
+    def _x_token(self, body, day):
+        if "team_id" in body:
+            if body["team_id"] not in self.state.teams:
+                raise ApiError(404, "not_found", "unknown team")
+            caller, shown = "team:" + body["team_id"], {"team_id": body["team_id"]}
+        else:
+            caller, shown = body["role"], {"role": body["role"]}
+        if body["token"] in self.state.ever_tokens:
+            raise ApiError(409, "token_taken", "token is or was held by a caller")
+        return ({"k": "token", "caller": caller, "token": body["token"]},
+                lambda: ok(200, {"token": {**shown, "day": day}}))
+
+    def _v_release(self, body, _):
+        need_obj(body, ("package", "version", "day"))
+        need_pkg(body["package"])
+        need_version(body["version"])
+        need_day(body["day"])
+        return body
+
+    def _x_release(self, body, day):
+        pkg, ver = body["package"], body["version"]
+        if (pkg, ver) in self.state.release_set:
+            raise ApiError(409, "already_released", "package and version already released")
+        return ({"k": "release", "package": pkg, "version": ver},
+                lambda: ok(201, {"release": {"package": pkg, "version": ver, "day": day}}))
+
+    def _v_advisory(self, body, _):
+        need_obj(body, ("advisory_id", "package", "ranges", "severity", "likelihood", "day"))
+        need_id(body["advisory_id"], "advisory_id")
+        need_pkg(body["package"])
+        need_ranges(body["ranges"])
+        need_int(body["severity"], 0, 100, "severity")
+        need_int(body["likelihood"], 0, 1000, "likelihood")
+        need_day(body["day"])
+        return body
+
+    def _x_advisory(self, body, day):
+        aid = body["advisory_id"]
+        if aid in self.state.advisories:
+            raise ApiError(409, "already_exists", "advisory already exists")
+        adv = {"advisory_id": aid, "package": body["package"],
+               "ranges": [{"introduced": r["introduced"], "fixed": r["fixed"]}
+                          for r in body["ranges"]],
+               "severity": body["severity"], "likelihood": body["likelihood"],
+               "published_day": day, "exploited_day": None}
+        return ({"k": "advisory", "advisory": adv},
+                lambda: ok(201, {"advisory": dict(self.state.advisories[aid])}))
+
+    def _v_exploited(self, body, aid):
+        need_obj(body, ("day",))
+        need_day(body["day"])
+        return aid
+
+    def _x_exploited(self, aid, day):
+        if self.state.advisories[aid]["exploited_day"] is not None:
+            raise ApiError(409, "already_exploited", "advisory already flagged")
+        return ({"k": "exploited", "advisory_id": aid},
+                lambda: ok(200, {"advisory": dict(self.state.advisories[aid])}))
+
+    def _v_scan(self, body, did):
+        need_obj(body, ("day", "packages"))
+        need_day(body["day"])
+        if not isinstance(body["packages"], list):
+            raise bad("packages must be a list")
+        running = {}
+        for p in body["packages"]:
+            need_obj(p, ("package", "version"), (), "package entry")
+            need_pkg(p["package"])
+            need_version(p["version"])
+            if p["package"] in running:
+                raise bad("a package is listed twice")
+            running[p["package"]] = p["version"]
+        return (did, running)
+
+    def _x_scan(self, args, day):
+        did, running = args
+        for pkg, ver in running.items():
+            if (pkg, ver) not in self.state.release_set:
+                raise ApiError(409, "unknown_release", f"{pkg} {ver} has not been released")
+        return ({"k": "scan", "deployment_id": did, "packages": running},
+                lambda: ok(200, {"deployment": self.state.deployment_view(did)}))
+
+    def _v_change(self, body, did):
+        need_obj(body, ("day",), ("criticality", "windows"))
+        need_day(body["day"])
+        if "criticality" not in body and "windows" not in body:
+            raise bad("a change carries criticality or windows")
+        if "criticality" in body:
+            need_int(body["criticality"], 1, 5, "criticality")
+        if "windows" in body:
+            need_windows(body["windows"])
+        return (did, body)
+
+    def _x_change(self, args, day):
+        did, body = args
+        ev = {"k": "change", "deployment_id": did}
+        for name in ("criticality", "windows"):
+            if name in body:
+                ev[name] = body[name]
+        return ev, lambda: ok(200, {"deployment": self.state.deployment_view(did)})
+
+    def _v_plan(self, body, _):
+        need_obj(body, ("day", "slots"))
+        need_day(body["day"])
+        need_int(body["slots"], 0, 1000, "slots")
+        return body
+
+    def _x_plan(self, body, day):
+        if day in self.state.plans:
+            raise ApiError(409, "already_planned", "this day already has a plan")
+        slots = body["slots"]
+        upgrades = planner.plan(self.state, day, slots, self.planner_mode)
+        return ({"k": "plan", "slots": slots, "upgrades": upgrades},
+                lambda: ok(201, {"plan": {"day": day, "slots": slots, "upgrades": upgrades}}))
+
+    # -- reads
+    def _exposures(self, caller: str, query: str) -> Response:
+        try:
+            params = parse_qs(query, keep_blank_values=True, strict_parsing=False)
+        except ValueError:
+            raise bad("bad query string") from None
+        for name, values in params.items():
+            if name in ("deployment_id", "limit", "after") and len(values) != 1:
+                raise bad(f"{name} given more than once")
+        team = caller[5:] if caller.startswith("team:") else None
+        only = None
+        if "deployment_id" in params:
+            only = params["deployment_id"][0]
+            self._visible(caller, only)
+        limit = 100
+        if "limit" in params:
+            text = params["limit"][0]
+            if not re.fullmatch(r"[0-9]{1,6}", text) or not 1 <= int(text) <= 500:
+                raise bad("limit must be an integer from 1 to 500")
+            limit = int(text)
+        start = 0
+        keys = self.state.sorted_keys()
+        if "after" in params:
+            pieces = params["after"][0].split("/")
+            if len(pieces) != 2 or not all(ID_RE.fullmatch(p) for p in pieces):
+                raise bad("after must be <deployment_id>/<advisory_id>")
+            start = bisect.bisect_right(keys, (pieces[0], pieces[1]))
+        out, has_more = [], False
+        deps = self.state.deployments
+        for i in range(start, len(keys)):
+            k = keys[i]
+            if only is not None and k[0] != only:
+                continue
+            if team is not None and deps[k[0]]["team_id"] != team:
+                continue
+            if len(out) == limit:
+                has_more = True
+                break
+            out.append(self.state.exposure_view(k))
+        return ok(200, {"exposures": out, "has_more": has_more})
+
+    def _summary(self) -> Response:
+        st = self.state
+        d = st.day
+        open_n = overdue = exploited = risk = 0
+        for key, e in st.exposures.items():
+            open_n += 1
+            if d > e["fix_by"]:
+                overdue += 1
+            if st.advisories[key[1]]["exploited_day"] is not None:
+                exploited += 1
+            risk += st.weight(key, d)
+        return ok(200, {"day": d, "open_exposures": open_n, "overdue": overdue,
+                        "exploited_open": exploited, "risk": risk})
+
+    # -- test endpoints
+    def _reset(self, raw: bytes) -> Response:
+        body = validate_reset(parse_json(raw))
+        base = {"k": "base", "reset": body}
+        state = State(body)
+        self._drain()
+        self.store.replace([base])
+        self.state, self.log = state, [base]
+        return Response(204, None)
+
+    def _export(self) -> Response:
+        log = self.log if self.log else []
+        return ok(200, {"format": EXPORT_FORMAT, "log": log, "seal": seal(log)})
+
+    def _import(self, raw: bytes) -> Response:
+        doc = parse_json(raw)
+        if not isinstance(doc, dict) or set(doc) != {"format", "log", "seal"} or \
+                doc["format"] != EXPORT_FORMAT or not isinstance(doc["log"], list) or \
+                not isinstance(doc["seal"], str) or \
+                not hmac.compare_digest(doc["seal"], seal(doc["log"])):
+            raise bad("not a document this service exported")
+        try:
+            state = build_state(doc["log"])
+        except Exception:  # pylint: disable=broad-exception-caught
+            raise bad("document does not describe a valid state") from None
+        self._drain()
+        self.store.replace(doc["log"])
+        self.state, self.log = state, list(doc["log"])
+        return Response(204, None)
