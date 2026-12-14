@@ -1,0 +1,54 @@
+# A158 (#3327): harness poradatele v --mode isolated (cisty kontejner, interni sit bez odchoziho pristupu).
+# Spousti se jen na vetvich ci/<track>-stage-<N>-<cokoli>. Job nikdy nespadne (continue-on-error, exit 0):
+# verdikt jde do anotace a artefaktu, ne do mailu o spadlem CI.
+name: harness-isolated
+on:
+  push:
+    branches: ['ci/**']
+jobs:
+  isolated:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: result
+      - uses: actions/checkout@v4
+        with:
+          repository: band-ai/starfield-buildathon-2026
+          ref: 4c874963df9ac43f06327dd9367e254a2c697dd1
+          path: kickoff
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Harness
+        run: |
+          B="${GITHUB_REF_NAME#ci/}"
+          TRACK="${B%%-stage-*}"
+          REST="${B#*-stage-}"
+          STAGE="${REST%%-*}"
+          echo "track=$TRACK stage=$STAGE" | tee verdikt.txt
+          python -m pip install -q -r kickoff/harness/requirements.txt
+          cd kickoff
+          python -m harness run --track "$TRACK" --repo "$GITHUB_WORKSPACE/result" --stage "$STAGE" \
+            --mode isolated --out "$GITHUB_WORKSPACE/out" > "$GITHUB_WORKSPACE/harness.txt" 2>&1 || true
+          cd ..
+          cat harness.txt
+          grep -E "stage [0-9]+:|highest contiguous|claimed stage" harness.txt >> verdikt.txt || echo "harness bez souhrnu" >> verdikt.txt
+          for f in out/*.counts.json; do [ -f "$f" ] && echo "$(basename $f) $(python -c "import json,sys;d=json.load(open(sys.argv[1]));print(d.get('passed'),'/',d.get('collected'),'failed',d.get('failed'),'errors',d.get('errors'))" $f)" >> verdikt.txt; done
+          true
+      - name: Verdikt do anotace
+        if: always()
+        run: |
+          cat verdikt.txt || true
+          echo "::notice title=harness isolated::$(tr '\n' ';' < verdikt.txt)"
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: harness-out
+          path: |
+            verdikt.txt
+            harness.txt
+            out/
