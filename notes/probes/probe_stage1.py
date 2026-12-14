@@ -476,7 +476,7 @@ def plans():
     expect("R3", "one per (dep,pkg)", len(ups) == len((js or {}).get("plan", {}).get("upgrades", [])), js)
     expect("R4", "d1 libz, d1 libq, d2 libz all planned", set(ups) == {("d1", "libz"), ("d1", "libq"), ("d2", "libz")}, js)
     expect("R3", "libz target closes both A1 and A3? any newer released ok; libq -> 2.1.0", ups.get(("d1", "libq")) == "2.1.0", ups)
-    expect("PL3", "plan changed nothing", get("/deployments/d1", OPS)[1]["deployment"]["packages"] == [{"package": "libq", "version": "2.0.0"}, {"package": "libz", "version": "1.0.0"}])
+    expect("PL3", "plan changed nothing", [(x["package"], x["version"]) for x in get("/deployments/d1", OPS)[1]["deployment"]["packages"]] == [("libq", "2.0.0"), ("libz", "1.0.0")])
     check("PL2", "second plan same day", post("/plans", {"day": 0, "slots": 1}, OPS), 409, "already_planned")
     js = check("PL1", "slots 0", post("/plans", {"day": 1, "slots": 0}, OPS), 201)
     expect("PL1", "slots 0 -> []", js and js["plan"] == {"day": 1, "slots": 0, "upgrades": []}, js)
