@@ -9,3 +9,8 @@ Each entry: decision, reason (from the spec text, read literally).
 5. **Latency is measured with the service pinned to 2 CPUs at the §2 maximum volume.** Reason: §2 grades on 2 vCPU with up to 50 requests in flight; a 12-core pass (0.81 s worst) is not evidence for 2 vCPU.
 6. **Safety tag may be moved with a forced tag push; branches are never rewritten.** Reason: mandate "move the tag forward"; commits themselves stay append-only.
 7. **No post-final improvement round for stage 1.** Reason: the Reviewer's two remaining weak points (container image never built; host fsync stalls) cannot be exercised on this machine (no container runtime, disk outside our control), so no change could be shown to pass all checks; the tag stays on 5d459c0.
+
+## Stage 2
+8. **`POST /freezes` returns `201`, yank `200`, as the examples show; a freeze's `from` < `day` is `422`.** Reason: stage-2 "Freezes"/"Yanked releases" text and examples.
+9. **"Same version" governs identity everywhere: releasing a version equal in order to an existing release (e.g. heron `2.0` vs `2.0.0`) is `409 already_released`; a scan or yank naming `2.0.0` matches release `2.0`; records keep the text the request wrote.** Reason: "every rule about a released version means the same version, not the same text".
+10. **Stage-1 → stage-2 import: the stage-2 service accepts the stage-1 service's own export format (ours) and maps all packages to `plain`; replayed responses are byte-identical to stage 1's (no `ecosystem` field added).** Reason: "A response completed before the export is repeated exactly as it was."

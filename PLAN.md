@@ -1,37 +1,34 @@
-# PLAN — Stage 1 (track: exposure)
+# PLAN — Stage 2 (track: exposure)
 
-Owner of this plan: Lead (`@team1/df-lead`). Stage spec: `C:\a158\starfield-buildathon-2026\challenges\exposure\spec\stage-1.md`
-(also pasted in full in the room kickoff message). Later stages' files stay closed until the Lead posts `STAGE 1 FINAL`.
+Owner: Lead (`@team1/df-lead`). Spec: `C:\a158\starfield-buildathon-2026\challenges\exposure\spec\stage-2.md` (pasted in full in the Lead's stage-2 handoff). Stage-1 spec still applies. Stage 3–4 files stay closed until `STAGE 2 FINAL`.
 
-## Ports (one per seat that starts a service)
+## Ports
 
-| Seat | Port |
-|---|---|
-| Builder | 8101 (dev), 8111 (starting-policy build for loss comparison) |
-| Reviewer | 8102 |
-| Spec judge | 8103 (service under test), 8113 (starting-policy build) |
-| Lead | none |
+| Seat | stage-2 service | stage-1 service (`--previous-base-url`) | extra |
+|---|---|---|---|
+| Builder | 8201 | 8101 | 8211 baseline planner |
+| Reviewer | 8202 | 8102 | — |
+| Spec judge | 8203 | 8103 | 8213 baseline planner |
+| Lead | none | | |
 
-Harness output: `C:\a158\band-work\checks\<seat>-<short-label>-<n>` — a new folder every run. One harness run at a time on the machine; announce start/finish on your task.
+Harness (one run at a time on the machine, from `C:\a158\starfield-buildathon-2026`):
+`C:\a158\.venv\Scripts\python.exe -m harness run --track exposure --base-url http://127.0.0.1:<s2 port> --previous-base-url http://127.0.0.1:<s1 port> --stages 1 2 --implementation-stage 2 --out C:\a158\band-work\checks\<seat>-s2-<label>-<n>`
 
 ## Tasks (ordered)
 
 | # | Task | Owner | Acceptance |
 |---|---|---|---|
-| S1 | Build the stage-1 service in `stage-1/`: `Dockerfile`, `RUN.md`, source. Every endpoint, error code and check order of the spec; durable storage committed before each response; idempotent replay incl. after restart; `/_test/reset`, `/_test/export`, `/_test/import`; plans by the §14 starting policy, selectable at start (env `PLANNER=baseline`) so it can be compared later. | Builder | Local harness run `--stages 1 --implementation-stage 1` all green on port 8101; RUN.md command starts it from a clean clone with no manual setup; commit pushed. |
-| S2 | Spec matrix: walk the stage-1 spec clause by clause, write `notes/stage-1-spec-matrix.md` (clause → expected behaviour → covered by shipped checks? yes/no). Then probe the Builder's pushed commit on port 8103 for every "no" row with your own scripted requests (outside `stage-1/`), and send each reproducible defect to the Builder. | Spec judge | Matrix committed; every uncovered clause probed; defects reported with input / expected / observed. |
-| S3 | Independent check of the Builder's pushed commit: fresh pull, start per RUN.md on 8102, harness run; hard-kill (taskkill /F) mid-traffic and restart, verify every earlier response still holds and an idempotent retry replays; 50 concurrent requests; clean-clone check (no container runtime here). Write the report in `notes/stage-1-review.md`. | Reviewer | Report with commit hash, harness summary lines, kill/restart evidence; verdict PASS or FAIL with defects sent to Builder. |
-| S4 | Safety tag `stage-1-safe` on the first commit the Reviewer passes. | Lead | Tag pushed. |
-| S5 | Better planner: lower quarter loss than the §14 policy without breaking §1 rules 3–4 (rule 4: never fewer than `slots` upgrades while an allowed upgrade would still close an open exposure). | Builder | Spec judge plays `world_1.make_quarter(seed)` for ≥3 seeds against `PLANNER=baseline` (8113) and the default (8103), `world_1.audit` clean, reports losses and `held.quarter_score`; Reviewer re-runs S3 checks green. Kept only if all checks pass. |
-| S6 | `FACTORY.md`, `README.md`, `mandates/` current. | Lead | Files describe seats, flow, costs, failure handling. |
-| S7 | Final: Reviewer's clean check on the tagged commit → `STAGE 1 FINAL`. | Lead | Reviewer report on the tagged commit. |
+| T1 | Copy `stage-1/` → `stage-2/` (no `.git`), extend: ecosystems (4 version grammars + orders, "same version" equality), slot sharing, yanks, freezes, stage-1 export import, `ecosystem` filter, dashboard. `stage-1/` untouched. Baseline planner = stage-2 §14 policy verbatim (`PLANNER=baseline`). | Builder | Harness `--stages 1 2` green on 8201 with stage-1 on 8101; hard kill/restart; 50-in-flight at max volume pinned to 2 CPUs worst < 0.5 s; pushed. |
+| T2 | Stage-2 spec matrix (`notes/stage-2-spec-matrix.md`) + version-order probe corpus per ecosystem (ordering tables written from the spec text alone) + probes of every uncovered clause, incl. stage-1 export → stage-2 import. | Spec judge | Matrix + probes committed; defects to Builder. |
+| T3 | Independent check of Builder's commit: harness, kill/restart, concurrency, clean clone, dashboard in Chromium (states: before open, bad token, filter, refresh, 50-row cap). | Reviewer | `notes/stage-2-review.md` PASS/FAIL. |
+| T4 | Safety tag `stage-2-safe` on first Reviewer PASS. | Lead | tag pushed |
+| T5 | Planner using slot sharing (one slot covers many deployments for non-plain packages) beating the stage-2 baseline; loss compared with `world_2` ≥ 3 seeds. | Builder; evaluation Spec judge | lower loss every seed, audit clean, Reviewer green |
+| T6 | Docs current; final clean check; `STAGE 2 FINAL`. | Lead / Reviewer | Reviewer PASS on tag |
 
 ## Rules for every seat
-- Build to the spec, never to the shipped tests. Tests are for wiring only.
-- Commit under your own name; no amend/rebase/squash. `git pull --no-rebase` before pushing.
-- Builder alone edits `stage-1/`. Others write only under `notes/` (and their own scratch outside the repo).
-- Every defect report: input, expected (with spec section), observed, commit hash.
-- Escalate disagreements to the Lead; decisions go to `DECISIONS.md`.
+- Build to the spec, not the tests. Builder alone edits `stage-N/`; never edit `stage-1/` now. Others write under `notes/`.
+- Own-name commits; `git pull --no-rebase`; no amend/rebase/squash.
+- Defect report: input / expected (spec §) / observed / commit.
 
-## Status (stage 1)
-- S1 done (Builder, d86102d → 3954b6f). S2 done (Spec judge: matrix + probes, no defects). S3: FAIL d86102d, FAIL cf4646f (latency), PASS 870cbac, PASS 3954b6f (pinned to 2 CPUs). S4: tag `stage-1-safe` → 870cbac, moved to main fb809e8 (= 3954b6f tree) after Reviewer + Spec judge PASS. S5 done (planner, loss −47–56% vs §14). S6 docs current. S7 pending: Reviewer clean check on the tagged commit.
+## Stage 1 (final)
+Tag `stage-1-safe` → 5d459c0. Reviewer final clean check PASS (06853a5). See git history of this file for the stage-1 plan.
