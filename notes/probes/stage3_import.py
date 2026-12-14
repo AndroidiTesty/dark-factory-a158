@@ -6,8 +6,7 @@ import sys
 
 from stage2_import import FLEET, FEED, OPS, SCAN, raw, j
 
-S2, S3 = sys.argv[1], sys.argv[2]
-S1 = sys.argv[3] if len(sys.argv) > 3 else None
+S2 = S3 = S1 = None
 RESULTS = []
 
 
@@ -74,7 +73,10 @@ def run(label, src, stage_has_eco):
     expect("U2", f"{label}: as_of 5 still works", st == 200, (st, b))
 
 
-run("stage-2", S2, True)
-if S1:
-    run("stage-1", S1, False)
-print(f"\n{sum(RESULTS)}/{len(RESULTS)} passed")
+if __name__ == "__main__":
+    S2, S3 = sys.argv[1], sys.argv[2]
+    S1 = sys.argv[3] if len(sys.argv) > 3 else None
+    run("stage-2", S2, True)
+    if S1:
+        run("stage-1", S1, False)
+    print(f"\n{sum(RESULTS)}/{len(RESULTS)} passed")
