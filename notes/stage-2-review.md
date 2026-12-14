@@ -87,3 +87,20 @@ It was **not built or run.**
 3. Kill-and-restart was exercised with plain-ecosystem traffic only.
 
 All services I started (8102, 8202) are stopped.
+
+# Final clean check: tag `stage-2-safe` → 1a3123d
+
+- Fresh `git clone --branch stage-2-safe origin.git reviewer-final2` checks out 1a3123d. Its `stage-1/` and `stage-2/` trees are identical to 7c20f01.
+- Started exactly as each RUN.md says: `python stage-1\app.py` on 8102 and `python stage-2\app.py` on 8202, with PORT and DATA_DIR set. Each was pinned to 2 CPUs (affinity 0x3 and 0xC).
+- **Harness** (checks\reviewer-s2-final-1):
+  - `stage 1: pass` — `8 passed in 7.79s`
+  - `stage 2: pass` — `12 passed in 18.64s`
+  - `highest contiguous stage: 2`
+- **Dashboard in Chromium:** `DASHBOARD: 42/42 passed`.
+- **Hard kill and restart with non-plain traffic** (`kill_check.py --eco --affinity 12`, stage 2 pinned both times). The traffic was wren, heron and crane releases, advisories and multi-ecosystem scans, plus yanks, freezes, changes and plans. The service log before the kill held 60 releases, 34 advisories, 103 scans, 15 yanks, 32 freezes, 32 changes, 29 plans and 59 recorded refusals. 363 responses replayed with identical status and body, 0 mismatches. The highest day (31) was kept.
+
+## Verdict: **PASS**
+
+The weakest point is unchanged: the container path has never been executed here.
+
+All services stopped.

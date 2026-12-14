@@ -62,3 +62,10 @@ def wait_healthy(base, limit=60.0):
 def hard_kill(pid):
     """taskkill /F on the exact PID we started (plus its child tree)."""
     return subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True, text=True)
+
+
+def pin(pid, mask):
+    """Pin a process to CPUs (Windows affinity bitmask), e.g. mask=12 -> CPUs 2,3."""
+    return subprocess.run(["powershell", "-NoProfile", "-Command",
+                           f"(Get-Process -Id {pid}).ProcessorAffinity = {mask}; (Get-Process -Id {pid}).ProcessorAffinity"],
+                          capture_output=True, text=True).stdout.strip()

@@ -23,7 +23,7 @@ import threading
 import time
 import uuid
 
-from common import FEED, OPS, SCAN, call, hard_kill, reset_body, start_service, wait_healthy
+from common import FEED, OPS, SCAN, call, hard_kill, pin, reset_body, start_service, wait_healthy
 
 
 def main():
@@ -33,10 +33,14 @@ def main():
     ap.add_argument("--port", type=int, default=8102)
     ap.add_argument("--kill-after", type=int, default=120)
     ap.add_argument("--log", default="kill_check_service.log")
+    ap.add_argument("--affinity", type=int, default=0, help="pin the service to this CPU mask")
+    ap.add_argument("--eco", action="store_true", help="stage 2: wren/heron/crane traffic plus yanks and freezes")
     a = ap.parse_args()
     base = f"http://127.0.0.1:{a.port}"
 
     p = start_service(a.cmd, a.cwd, a.port, a.log)
+    if a.affinity:
+        print("pinned", pin(p.pid, a.affinity))
     print("started pid", p.pid, "healthy after %.2fs" % wait_healthy(base))
     body = reset_body(30)
     assert call(base, "POST", "/_test/reset", body)[0] == 204
@@ -56,9 +60,16 @@ def main():
             sent.append((method, path, b, tok, k, r[0], r[1]))
         return r
 
-    for v in range(10):
-        send("POST", "/releases", {"package": "libz", "version": f"1.{v}.0", "day": 0}, FEED)
-        send("POST", "/releases", {"package": "zlib", "version": f"2.{v}.0", "day": 0}, FEED)
+    ECOS = [("wren", lambda m, n: f"{m}.{n}.0-rc.1"), ("heron", lambda m, n: f"{m}.{n}rc1"), ("crane", lambda m, n: f"1:{m}.{n}~b-1")]
+    if a.eco:
+        for eco, V in ECOS:
+            for v in range(10):
+                send("POST", "/releases", {"ecosystem": eco, "package": "libz", "version": V(1, v), "day": 0}, FEED)
+                send("POST", "/releases", {"ecosystem": eco, "package": "zlib", "version": V(2, v), "day": 0}, FEED)
+    else:
+        for v in range(10):
+            send("POST", "/releases", {"package": "libz", "version": f"1.{v}.0", "day": 0}, FEED)
+            send("POST", "/releases", {"package": "zlib", "version": f"2.{v}.0", "day": 0}, FEED)
 
     stop = threading.Event()
     counter = itertools.count()
@@ -73,6 +84,26 @@ def main():
                 d = cur_day[0]
             kind = i % 6
             try:
+                if a.eco:
+                    eco, V = ECOS[i % 3]
+                    k8 = i % 8
+                    if k8 == 0:
+                        send("POST", "/advisories", {"advisory_id": f"A{i}", "ecosystem": eco, "package": "libz",
+                             "ranges": [{"introduced": None, "fixed": V(1, (i // 8) % 9 + 1)}], "severity": i % 101, "likelihood": 5, "day": d}, FEED)
+                    elif k8 in (1, 2, 3):
+                        dep = deps[i % len(deps)]
+                        send("POST", f"/deployments/{dep}/scans", {"day": d, "packages": [
+                            {"ecosystem": e2, "package": "libz", "version": V2(1, (i + j) % 10)} for j, (e2, V2) in enumerate(ECOS)]
+                            + [{"ecosystem": eco, "package": "zlib", "version": V(2, i % 10)}]}, SCAN)
+                    elif k8 == 4:
+                        send("POST", "/yanks", {"ecosystem": eco, "package": "zlib", "version": V(2, (i // 3) % 10), "day": d}, FEED)
+                    elif k8 == 5:
+                        send("POST", "/freezes", {"deployment_id": deps[i % len(deps)], "from": d, "until": d + i % 3, "day": d}, OPS)
+                    elif k8 == 6:
+                        send("POST", "/plans", {"day": d, "slots": 5}, OPS)
+                    else:
+                        send("POST", f"/deployments/{deps[(i * 7) % len(deps)]}/changes", {"day": d, "windows": [i % 7]}, OPS)
+                    continue
                 if kind == 0:
                     send("POST", "/advisories", {"advisory_id": f"A{i}", "package": "libz" if i % 2 else "zlib",
                          "ranges": [{"introduced": None, "fixed": f"{1 + i % 2}.{(i // 6) % 9 + 1}.0"}],
@@ -108,6 +139,8 @@ def main():
     print("responses received before kill:", len(recorded))
 
     p2 = start_service(a.cmd, a.cwd, a.port, a.log)
+    if a.affinity:
+        print("pinned", pin(p2.pid, a.affinity))
     print("restarted pid", p2.pid, "healthy after %.2fs" % wait_healthy(base))
     fails = []
     try:
