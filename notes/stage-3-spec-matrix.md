@@ -58,3 +58,23 @@ Owner: Spec judge. Source: `challenges/exposure/spec/stage-3.md` (+ stage-1, sta
 | 8 | standard, largest | 641,331,978 | 526,322,939 | 17.9 |
 
   Slowest call 0.375 s (largest). To repeat on the latest planner commit once the Reviewer's load window ends.
+
+## Run 2 — 444e603 (tag `stage-3-safe`)
+
+- `stage3_probes.py` 255/255 (after the S3-1 probe fix).
+- `asof_live.py` (new): world_3 **staggered** seed 3, 90 days. At the end of every day the service's own live reads were
+  recorded (every exposures page, summary, all 200 deployments); afterwards each day was read back with `as_of`:
+  **0 mismatches** over 90 days × 3 parts; `world_3.audit(days="all")` ok; slowest call 0.562 s of 62,852 (this run
+  overlapped my own comparison run for a while).
+- world_3 loss, 444e603 (baseline 8313 vs default 8303), audits clean (incl. as_of on sampled days):
+
+| Seed | Profile | Baseline | Default | quarter_score | Slowest (cand.) |
+|---|---|---|---|---|---|
+| 1 | standard | 226,395,759 | 101,967,597 | 55.0 | 0.266 s |
+| 1 | shared | 323,625,810 | 122,656,470 | 62.1 | 0.141 s |
+| 1 | staggered | 316,092,810 | 107,723,002 | 65.9 | 0.297 s |
+| 8 | standard, largest | 641,331,978 | 243,848,966 | 62.0 | 0.188 s |
+
+  Baseline losses equal d35d7e1's (§14-stage-3 policy unchanged). One earlier largest attempt timed out (>1 s scan on the
+  baseline, reset timeout on the default) because I had started it in parallel with `asof_live.py` on the same machine;
+  rerun alone it is clean (above). Baseline service slowest 0.453 s on the largest quarter.
