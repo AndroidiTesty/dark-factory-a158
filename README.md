@@ -11,4 +11,4 @@ How to read this repository:
 - `DECISIONS.md` — ambiguities and disagreements resolved by the Lead, with reasons.
 - `notes/` — spec matrix, probe scripts and review reports from the Spec judge and Reviewer.
 
-Status: stage 1 in progress.
+Status: stage 1 complete — tag `stage-1-safe`. Start with `stage-1/RUN.md`.

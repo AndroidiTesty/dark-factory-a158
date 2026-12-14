@@ -36,4 +36,15 @@ Mandates: `mandates/<seat>.md`, generic (no track detail).
 
 ## Time and spend
 
-Measured per stage from the room log; token use in `usage.json` (`python -m harness usage`). Filled in at hand-over.
+| Stage | Dispatch → final (room log) | Seats | Model |
+|---|---|---|---|
+| 1 | ~1 h 30 min | 4 | claude-opus-5-5 (all seats) |
+
+Token use: `usage.json` from `python -m harness usage` (open item: on this machine the command found 0 sessions for the workspace path; to be regenerated before submission).
+
+## Stage 1 record: what the factory caught
+
+- Reviewer FAIL #1 (d86102d): 50 requests in flight at 60k open exposures took up to 2.4 s (limit 1 s). Builder added incremental totals and indexes (cf4646f).
+- Reviewer FAIL #2 (cf4646f): at the §2 maximum (180k open exposures) still up to 1.6 s. Lead required measurement pinned to 2 CPUs (the graded limit); Builder rewrote plan/read paths (3954b6f): worst 0.32 s pinned.
+- Spec judge's probe that required the starting policy's exact version choice was itself wrong (the spec allows any planner obeying the rules); relaxed and recorded.
+- Planner: lower loss than the starting policy on every seed checked (scores 47.8–55.5 by the judges' formula), audits clean.

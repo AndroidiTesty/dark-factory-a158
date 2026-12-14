@@ -32,3 +32,6 @@ Harness output: `C:\a158\band-work\checks\<seat>-<short-label>-<n>` — a new fo
 - Builder alone edits `stage-1/`. Others write only under `notes/` (and their own scratch outside the repo).
 - Every defect report: input, expected (with spec section), observed, commit hash.
 - Escalate disagreements to the Lead; decisions go to `DECISIONS.md`.
+
+## Status (stage 1)
+- S1 done (Builder, d86102d → 3954b6f). S2 done (Spec judge: matrix + probes, no defects). S3: FAIL d86102d, FAIL cf4646f (latency), PASS 870cbac, PASS 3954b6f (pinned to 2 CPUs). S4: tag `stage-1-safe` → 870cbac, moved to main fb809e8 (= 3954b6f tree) after Reviewer + Spec judge PASS. S5 done (planner, loss −47–56% vs §14). S6 docs current. S7 pending: Reviewer clean check on the tagged commit.
