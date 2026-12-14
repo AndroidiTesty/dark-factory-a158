@@ -20,6 +20,7 @@ def main():
     ap.add_argument("--base", default="http://127.0.0.1:8102")
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--advisories", type=int, default=200)
+    ap.add_argument("--asof", action="store_true", help="stage 3: half the reads use as_of=0 (the past)")
     ap.add_argument("--eco", default=None, help="stage 2: heron/wren/crane packages instead of plain")
     a = ap.parse_args()
     base = a.base
@@ -53,12 +54,13 @@ def main():
         jobs = []
         for i in range(50):
             k = i % 7
+            past = (f"as_of={i % day}" if a.asof and i % 2 else "")
             if k == 0:
-                jobs.append(("GET", "/exposures?limit=500", None, OPS, None, {200}))
+                jobs.append(("GET", "/exposures?limit=500" + ("&" + past if past else ""), None, OPS, None, {200}))
             elif k == 1:
-                jobs.append(("GET", "/summary", None, OPS, None, {200}))
+                jobs.append(("GET", "/summary" + ("?" + past if past else ""), None, OPS, None, {200}))
             elif k == 2:
-                jobs.append(("GET", f"/deployments/{deps[i]}", None, OPS, None, {200}))
+                jobs.append(("GET", f"/deployments/{deps[i]}" + ("?" + past if past else ""), None, OPS, None, {200}))
             elif k == 3:
                 jobs.append(("POST", f"/deployments/{deps[i]}/scans", {"day": day, "packages": [
                     E({"package": p, "version": V(1)}) for p in pk]}, SCAN, str(uuid.uuid4()), {200, 409}))
