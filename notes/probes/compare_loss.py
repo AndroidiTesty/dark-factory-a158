@@ -15,15 +15,21 @@ KICKOFF = pathlib.Path(r"C:\a158\starfield-buildathon-2026")
 sys.path.insert(0, str(KICKOFF))
 sys.path.insert(0, str(KICKOFF / "challenges" / "exposure" / "test"))
 
+import importlib  # noqa: E402
+
 import held  # noqa: E402
-import world_1 as sim  # noqa: E402
+
+sim = None
+
+
+STAGE = 1
 
 
 def play(url, quarter):
     service = sim.Http(url)
     started = time.monotonic()
     try:
-        world = sim.World(quarter, service, 1)
+        world = sim.World(quarter, service, STAGE)
         world.play()
         sim.audit(world)
         return {"loss": world.result.loss, "audit": "clean", "calls": service.calls,
@@ -40,8 +46,12 @@ def main():
     ap.add_argument("--baseline", default="http://127.0.0.1:8113")
     ap.add_argument("--candidate", default="http://127.0.0.1:8103")
     ap.add_argument("--seeds", type=int, nargs="+", default=[1, 2, 3])
+    ap.add_argument("--stage", type=int, default=1, help="world_<stage> to play")
     ap.add_argument("--largest", action="store_true", help="use world_1.largest() sizes")
     args = ap.parse_args()
+    global sim, STAGE
+    STAGE = args.stage
+    sim = importlib.import_module(f"world_{args.stage}")
     sizes = sim.largest() if args.largest else {}
     rows = []
     for seed in args.seeds:

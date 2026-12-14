@@ -64,3 +64,17 @@ Owner: Spec judge. Source: `challenges/exposure/spec/stage-2.md` (+ stage-1 spec
 - `stage2_types.py`: 500s: 0 (the one "ODD" line is valid input `windows: [1, 2]` → 200). S2-1 **fixed**.
 - Targeted reruns on 7c20f01: stage-1 `versions` 40/40, stage-2 `ecosystems` 55/55. The rest of the service is byte-identical
   to 28edba7/0531a5d's code paths probed in run 1 (682/682, import 35/35).
+
+## Stage-2 loss comparison — 7c20f01 (tag `stage-2-safe`), world_2
+
+`compare_loss.py --stage 2`: baseline = 7c20f01 `PLANNER=baseline` on 8213, candidate = 7c20f01 default on 8203;
+world_2 audit (rules 3–4 with slot counting, yanks, freezes) clean on every play.
+
+| Seed | Profile | Baseline loss | Default loss | quarter_score | Slowest call (cand.) |
+|---|---|---|---|---|---|
+| 1 | default | 86,292,676 | 39,022,288 | 54.8 | 0.032 s |
+| 2 | default | 33,545,621 | 15,007,326 | 55.3 | 0.031 s |
+| 3 | default | 54,541,659 | 19,864,568 | 63.6 | 0.016 s |
+| 8 | largest | 131,475,893 | 47,799,579 | 63.6 | 0.109 s |
+
+Seeds 1–3 equal the Builder's own figures (86.29M→39.02M, 33.55M→15.01M, 54.54M→19.86M).
