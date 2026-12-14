@@ -47,3 +47,9 @@ Probes: `notes/probes/stage4_probes.py`, `stage4_import.py`, `asof_live.py --sta
 - **DEFECT S4-2 (§3 ids, §4 body before state):** `POST /acceptances` with an invalid `advisory_id` (`"a/b"`, 65 chars,
   `""`) answers `409 not_exposed` instead of `422 validation_failed`.
 - Process note: `probe_stage1_edges.py` now runs the huge-day case only with `--huge` (it exhausted the machine twice).
+
+## Recheck — a09009f (S4-1, S4-2 fix)
+
+- S4-1 **fixed**: fresh service 25,608 K → 25,632 K after `day: 100000` and after `day: 2**63` (both 201), watched by a
+  500 MB kill guard; `/summary?as_of=2**63-5` answers 200 with `day` exact. (fb574fe still had it: 25 → 52 MB for 100,000.)
+- S4-2 **fixed**: `/acceptances` with `advisory_id` `"a/b"`, `""`, 65 chars, `7` → 422 ×4.
