@@ -22,7 +22,9 @@ def main():
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--advisories", type=int, default=200)
     ap.add_argument("--history", type=int, default=10)
+    ap.add_argument("--slots", type=int, default=1000)
     a = ap.parse_args()
+    global SLOTS; SLOTS = a.slots
     base = a.base
     body = reset_body(300)
     r = call(base, "POST", "/_test/reset", body)
@@ -71,7 +73,7 @@ def main():
             elif k == 4:
                 jobs.append(("POST", "/yanks" if i % 2 else "/releases", {"ecosystem": "heron", "package": pk[1] if i % 2 else f"n{rnd}x{i}", "version": f"1.{(i // 2) % 5}" if i % 2 else "1.0", "day": day}, FEED, str(uuid.uuid4()), {200, 201, 409}))
             elif k == 5:
-                jobs.append(("POST", "/plans", {"day": day, "slots": 1000}, OPS, str(uuid.uuid4()), {201, 409}))
+                jobs.append(("POST", "/plans", {"day": day, "slots": SLOTS}, OPS, str(uuid.uuid4()), {201, 409}))
             else:
                 jobs.append(("GET", "/exposures?ecosystem=crane&limit=500", None, OPS, None, {200}) if i % 2 else ("POST", "/freezes", {"deployment_id": deps[i], "from": day, "until": day + 1, "day": day}, OPS, str(uuid.uuid4()), {201}))
         res = [None] * 50
