@@ -46,3 +46,14 @@ Owner: Spec judge. Source: `challenges/exposure/spec/stage-2.md` (+ stage-1 spec
 | D1 | Dashboard | testids, hidden before open, error on bad token, filter, ≤50 rows, no other hosts | | partial | Reviewer (#7) |
 | BP | Starting policy | baseline = stage-2 policy (yanks, freezes, slot sharing, pass over) | | partial | via compare_loss |
 | S1 | Stage 1 | every stage-1 clause still holds | rerun stage-1 probes against stage-2 | no | |
+
+## Probe run 1 — s2-service 0531a5d, port 8203 (stage-1 tag 5d459c0 on 8103)
+
+- `stage2_probes.py`: 682/682 PASS (corpus validity/order/same via releases, ranges, scans, yanks; ecosystems; slots; yanks; freezes).
+- `stage2_import.py` (stage-1 export → stage-2 import): 35/35 PASS — every replay byte-identical, quarter continues as `plain`,
+  own round trip, foreign → 422 unchanged.
+- `probe_stage1.py` against stage 2: 292/294. PL3 failure is the probe (exact package list now carries `ecosystem`), not a defect.
+- **DEFECT S2-1** (§4: wrong type → 422): a JSON array or object where a version is expected answers
+  `500 {"error":{"code":"internal","message":"unhashable type: 'list'"}}`. Fields: `/releases` version, `/yanks` version,
+  `/advisories` ranges[].introduced / fixed, `/deployments/{id}/scans` packages[].version (10 cases, `stage2_types.py`).
+  Stage-1 tag answers 422 for the same input, so this is a stage-2 regression.
