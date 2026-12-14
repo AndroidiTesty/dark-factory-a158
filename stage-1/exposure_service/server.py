@@ -1,7 +1,9 @@
 """HTTP front end: a threaded stdlib server in front of `core.Service`."""
 from __future__ import annotations
 
+import gc
 import os
+import time
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -79,11 +81,31 @@ def make_handler(service: Service):
     return Handler
 
 
+def tune_gc() -> None:
+    """The state is hundreds of thousands of long-lived dicts; full collections over them
+    take long enough to stall every request in flight. Collect young objects often, old
+    ones rarely, and keep what exists at start out of collections altogether."""
+    gc.collect()
+    gc.freeze()
+    gc.set_threshold(20000, 50, 1000)
+    if os.environ.get("DEBUG_GC"):
+        started = {}
+
+        def watch(phase, info):
+            if phase == "start":
+                started["t"] = time.perf_counter()
+            elif info["generation"] == 2:
+                print(f"gc gen2 {1000 * (time.perf_counter() - started['t']):.1f} ms",
+                      flush=True)
+        gc.callbacks.append(watch)
+
+
 def main() -> None:
     port = int(os.environ.get("PORT", "8080"))
     data_dir = os.environ.get("DATA_DIR", os.path.join(os.getcwd(), "data"))
     mode = os.environ.get("PLANNER", "default")
     service = Service(data_dir, mode)
+    tune_gc()
     httpd = Server((os.environ.get("HOST", "0.0.0.0"), port), make_handler(service))
     print(f"exposure listening on {port} (data {data_dir}, planner {mode})", flush=True)
     try:
