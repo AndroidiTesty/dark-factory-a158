@@ -88,31 +88,38 @@ class State4:
             got = scan["via"] = self.compute_via_for(scan["packages"])
         return got
 
-    def eval_pair(self, aid: str, scans: list, d, cut=INF):
-        """(opened_day, last scan) of the exposure of the deployment whose scans in view are
-        `scans` to `aid` holding at the end of view day `d`, or None."""
-        pk = self.adv_pk[aid]
-        revs = [r for r in self.adv_hist[aid] if r[0] <= d and r[1] < cut]
-        if not revs or not scans:
+    @staticmethod
+    def timeline(scans: list, pk: str) -> list:
+        """The moments at which what the scans say `pk` runs changes: [(day, seq, key)]
+        (key None: not run). Moments that repeat the version before change nothing."""
+        out, prev = [], ()
+        for s in scans:
+            k = s["keys"].get(pk)
+            if k != prev:
+                out.append((s["day"], s["seq"], k))
+                prev = k
+        return out
+
+    def eval_tl(self, aid: str, tl: list, d, cut=INF):
+        """The `opened_day` of the exposure to `aid` of a deployment whose version timeline
+        of the advisory's package, in view, is `tl`, if it holds at the end of view day `d`;
+        else None."""
+        hist = self.adv_hist[aid]
+        if hist[0][0] > d or hist[0][1] >= cut or not tl or tl[-1][2] is None:
             return None
-        last = scans[-1]
-        if pk not in last["packages"]:
-            return None
+        points = [(day, seq, 0, k) for day, seq, k in tl]
+        points += [(r[0], r[1], 1, r[2]) for r in hist if r[0] <= d and r[1] < cut]
         gone = self.adv_gone.get(aid)
-        if gone is not None and (gone[0] > d or gone[1] >= cut):
-            gone = None
-        points = [(s["day"], s["seq"], 0, s) for s in scans]
-        points += [(r[0], r[1], 1, r) for r in revs]
-        if gone is not None:
+        if gone is not None and gone[0] <= d and gone[1] < cut:
             points.append((gone[0], gone[1], 2, None))
         points.sort(key=lambda p: (p[0], p[1]))
         ranges, v, active, start = None, None, False, None
         inside = self._inside
         for day, _, kind, what in points:
             if kind == 0:
-                v = what["keys"].get(pk)
+                v = what
             elif kind == 1:
-                ranges, active = what[2], True
+                ranges, active = what, True
             else:
                 active = False
             if active and v is not None and inside(v, ranges):
@@ -120,7 +127,15 @@ class State4:
                     start = day
             else:
                 start = None
-        return None if start is None else (start, last)
+        return start
+
+    def eval_pair(self, aid: str, scans: list, d, cut=INF):
+        """(opened_day, last scan) of the exposure of the deployment whose scans in view are
+        `scans` to `aid` holding at the end of view day `d`, or None."""
+        if not scans:
+            return None
+        start = self.eval_tl(aid, self.timeline(scans, self.adv_pk[aid]), d, cut)
+        return None if start is None else (start, scans[-1])
 
     def rows_of(self, did: str, d, cut=INF, eco=None, only=None) -> list:
         """The exposures of `did` in view (d, cut), sorted by advisory id: [(aid, row)]."""
@@ -132,12 +147,15 @@ class State4:
         for pk in last["packages"]:
             if eco is not None and not pk.startswith(eco):
                 continue
+            tl = None
             for aid in self.adv_by_pkg.get(pk, ()):
                 if only is not None and aid not in only:
                     continue
-                got = self.eval_pair(aid, scans, d, cut)
-                if got is not None:
-                    out.append((aid, self.row(did, aid, got[0], got[1], d, cut)))
+                if tl is None:
+                    tl = self.timeline(scans, pk)
+                start = self.eval_tl(aid, tl, d, cut)
+                if start is not None:
+                    out.append((aid, self.row(did, aid, start, last, d, cut)))
         out.sort(key=lambda r: r[0])
         return out
 
@@ -169,18 +187,62 @@ class State4:
         for ev_seq, kind, ident, day in self.late_log:
             if end_seq <= ev_seq < cut and day <= d:
                 (late_deps if kind == "scan" else late_advs).add(ident)
-        for did in late_deps:
-            self._add_rows(buckets, acc, did, d, end_seq, -1, None)
-            self._add_rows(buckets, acc, did, d, cut, 1, None)
+        for did in sorted(late_deps):
+            self._shift(buckets, acc, did, d, end_seq, cut, late_advs)
         if late_advs:
             for did in self.sorted_deps():
-                if did in late_deps:
-                    continue
-                self._add_rows(buckets, acc, did, d, end_seq, -1, late_advs)
-                self._add_rows(buckets, acc, did, d, cut, 1, late_advs)
+                if did not in late_deps:
+                    self._shift(buckets, acc, did, d, end_seq, cut, late_advs, only=True)
         result = (buckets, acc)
         self.view_cache[ckey] = (self.seq, result)
         return result
+
+    def _shift(self, buckets, acc, did, d, old_cut, new_cut, advs, only=False) -> None:
+        """Move one deployment's share of day `d`'s buckets from view (d, old_cut) to view
+        (d, new_cut). Packages whose version timeline is the same in both views, and none of
+        whose advisories was flagged in between, keep their share."""
+        from .core import fix_by_delta  # pylint: disable=import-outside-toplevel
+        old_scans = self.scans_at(did, d, old_cut)
+        new_scans = self.scans_at(did, d, new_cut)
+        pks = set()
+        for scans in (old_scans, new_scans):
+            if scans:
+                pks.update(scans[-1]["packages"])
+        for sign, scans, cut in ((-1, old_scans, old_cut), (1, new_scans, new_cut)):
+            if not scans:
+                continue
+            crit = self.crit_at(did, d, cut)[0]
+            for pk in pks:
+                aids = [a for a in self.adv_by_pkg.get(pk, ()) if not only or a in advs]
+                if not aids:
+                    continue
+                if not only:
+                    same = self.timeline(old_scans, pk) == self.timeline(new_scans, pk)
+                    if same and not any(a in advs for a in aids):
+                        continue
+                    if same:
+                        aids = [a for a in aids if a in advs]
+                tl = self.timeline(scans, pk)
+                for aid in aids:
+                    start = self.eval_tl(aid, tl, d, cut)
+                    if start is None:
+                        continue
+                    sev = self.severity_at(aid, d, cut)
+                    exploited = self.exploited_at(aid, d, cut)
+                    if self.accepted_until_at(did, aid, d, cut) is not None:
+                        acc[0] += sign
+                        acc[1] += sign if exploited else 0
+                        continue
+                    fix_by = start + fix_by_delta(sev)
+                    b = buckets.get(fix_by)
+                    if b is None:
+                        b = buckets[fix_by] = [0, 0, 0, 0]
+                    b[0] += sign
+                    if exploited:
+                        b[1] += sign
+                        b[3] += sign * crit * sev
+                    else:
+                        b[2] += sign * crit * sev
 
     def _add_rows(self, buckets, acc, did, d, cut, sign, only) -> None:
         crit = self.crit_at(did, d, cut)[0]
@@ -226,17 +288,25 @@ class State4:
         if b[0] == 0 and b[1] == 0 and b[2] == 0 and b[3] == 0:
             del self.agg[fix_by]
 
-    def refresh(self, did: str, aid: str) -> None:
-        """Make the live exposure of (did, aid) what the timelines say now."""
+    def refresh(self, did: str, aid: str, tls: dict | None = None) -> None:
+        """Make the live exposure of (did, aid) what the timelines say now. `tls`: version
+        timelines of the deployment already worked out, by package."""
         from .core import fix_by_delta  # pylint: disable=import-outside-toplevel
         key = (did, aid)
         scans = self.dep_scans[did]
-        got = self.eval_pair(aid, scans, INF) if scans else None
-        if got is None:
+        pk = self.adv_pk[aid]
+        opened = None
+        if scans:
+            tl = tls.get(pk) if tls is not None else None
+            if tl is None:
+                tl = self.timeline(scans, pk)
+                if tls is not None:
+                    tls[pk] = tl
+            opened = self.eval_tl(aid, tl, INF)
+        if opened is None:
             self._close(key)
             return
-        opened, scan = got
-        pk = self.adv_pk[aid]
+        scan = scans[-1]
         fields = {"package": pk, "version": scan["packages"][pk], "opened_day": opened,
                   "via": tuple(self.via_of(scan).get(pk, ())),
                   "fix_by": opened + fix_by_delta(self.advisories[aid]["severity"]),

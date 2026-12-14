@@ -423,8 +423,9 @@ class State(State4):
             aids = set(self.by_dep[did])
             for pk in set(old) | set(dep["packages"]):
                 aids.update(self.adv_by_pkg.get(pk, ()))
+            tls: dict = {}
             for aid in sorted(aids):
-                self.refresh(did, aid)
+                self.refresh(did, aid, tls)
         elif kind == "change":
             did = ev["deployment_id"]
             dep = self.deployments[did]

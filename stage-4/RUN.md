@@ -50,3 +50,11 @@ python -m unittest discover -s stage-4/tests
   `/deployments/{id}` take `as_of` (the state at the end of an earlier day).
 - `POST /_test/import` accepts this service's exports and the stage-2 and stage-1 services'
   exports; after an earlier stage's document, `as_of` must be at least its last day.
+
+## Stage 4 notes
+
+- Advisories take amendments and withdrawals; flags take `since`; scans may be dated up to
+  14 days back; `GET /exposures` and `/summary` take `known` with `as_of`; teams accept risk
+  with `POST /acceptances`.
+- `POST /_test/import` also accepts the stage-3 service's exports; after one, scans dated
+  before its last day are stale and `known` must be at least that day.
