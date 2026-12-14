@@ -172,3 +172,22 @@ The server process was pinned to 2 CPUs (ProcessorAffinity = 3) for the harness,
 - **Dockerfile:** unchanged.
 
 All services I started on 8102 are stopped.
+
+# Final clean check: tag `stage-1-safe` → 5d459c0
+
+- Fresh `git clone --branch stage-1-safe origin.git reviewer-final` checks out 5d459c0. The tag is annotated, tag object bebd674. `HEAD:stage-1` is 6648e3d, the same tree as 3954b6f.
+- Started exactly as `stage-1/RUN.md` says: `$env:PORT=8102; $env:DATA_DIR="$PWD\stage-1\data"; python stage-1\app.py`. The process was pinned to 2 CPUs (affinity 3) and was healthy after 0.88 s.
+- **Harness** (checks\reviewer-final-1): `stage 1: pass`, `highest contiguous stage: 1`, `8 passed in 9.72s`.
+- **Hard kill and restart:** `taskkill /F` during 4-thread write traffic, then the same RUN.md command again. 342 responses replayed with identical status and body, 0 mismatches. The highest accepted day (33) was kept and day 32 got `409 stale_time`. Restart to healthy: 0.50 s. This restart was not pinned.
+- **Dockerfile** (read only; no runtime here):
+  - base `python:3.12-slim`, pinned by tag, not by digest;
+  - stdlib only, so nothing needs network at build or run time;
+  - `PORT` is read from the environment, bound on 0.0.0.0;
+  - `DATA_DIR=/data` with `VOLUME ["/data"]`;
+  - `CMD ["python","app.py"]`.
+
+## Verdict: **PASS**
+
+**Weakest remaining point:** the container path has never been executed. Nothing here built the image or ran it with `-e PORT`, and nothing tested state surviving a restart of the container itself. All durability evidence comes from killing the local process. Second weakest: every response waits for an fsync, and this host's disk alone has stalled for 3.1 s. On a slow disk in grading, a single request could exceed 1 s.
+
+The service on 8102 is stopped.
