@@ -168,7 +168,7 @@ def versions():
     expect("V2", "1.9.0 exposed", len(ex) == 1, ex)
     js = check("V2", "plan", post("/plans", {"day": 0, "slots": 5}, OPS), 201)
     ups = (js or {}).get("plan", {}).get("upgrades", [])
-    expect("V2", "plan picks 1.10.0 (oldest closing, numeric)", [u.get("version") for u in ups] == ["1.10.0"], ups)
+    expect("V2", "plan upgrades q to a numerically newer closing version (1.10.0 or 1.11.0; §14 oldest-pick not required)", [u.get("version") for u in ups] in (["1.10.0"], ["1.11.0"]), ups)
     scan("d1", 0, q="1.10.0")
     expect("V2", "1.10.0 not inside (fixed exclusive)", all(e["deployment_id"] != "d1" for e in exposures()[1]["exposures"]))
     # ranges

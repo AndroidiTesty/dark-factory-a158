@@ -110,3 +110,18 @@ Interpretations observed (spec silent, consistent with §4 order + §12 "include
   Not reproduced in isolation: `notes/probes/latency_after_reset.py` (reset on a full quarter, then 300
   releases) x3 worst 0.109 s. Recorded as machine contention, not a defect; the Reviewer's isolated
   concurrency check is the evidence for §2.
+
+## S5 loss comparison — s5-planner 870cbac (tag `stage-1-safe`)
+
+`compare_loss.py`: baseline = 870cbac `PLANNER=baseline` on 8113, candidate = 870cbac default on 8103; world_1 audit
+(incl. rules 3–4 per day) clean on every play. Baseline losses equal main's (§14 unchanged).
+
+| Seed | Profile | Baseline loss | Default loss | quarter_score | Slowest call (cand.) |
+|---|---|---|---|---|---|
+| 1 | default | 71,929,400 | 37,536,392 | 47.8 | 0.437 s |
+| 2 | default | 71,666,129 | 32,760,235 | 54.3 | 0.125 s |
+| 3 | default | 79,355,806 | 35,350,251 | 55.5 | 0.109 s |
+| 8 | largest | 223,017,303 | 99,854,665 | 55.2 | 0.078 s |
+
+Probes on 870cbac default: 294/294 + 23/23 (one V2 probe had asserted the §14 oldest-version pick, which the
+spec does not require; relaxed to "any numerically newer closing version").
