@@ -47,12 +47,15 @@ def main():
     ap.add_argument("--candidate", default="http://127.0.0.1:8103")
     ap.add_argument("--seeds", type=int, nargs="+", default=[1, 2, 3])
     ap.add_argument("--stage", type=int, default=1, help="world_<stage> to play")
+    ap.add_argument("--profile", default=None, help="world_3 profile: standard, shared, staggered")
     ap.add_argument("--largest", action="store_true", help="use world_1.largest() sizes")
     args = ap.parse_args()
     global sim, STAGE
     STAGE = args.stage
     sim = importlib.import_module(f"world_{args.stage}")
-    sizes = sim.largest() if args.largest else {}
+    sizes = (sim.largest(args.profile) if args.profile else sim.largest()) if args.largest else {}
+    if args.profile:
+        sizes["profile"] = args.profile
     rows = []
     for seed in args.seeds:
         quarter = sim.make_quarter(seed, **sizes)
@@ -61,7 +64,7 @@ def main():
         score = None
         if base["loss"] and cand["loss"] is not None:
             score = held.quarter_score(cand["loss"], base["loss"])
-        row = {"seed": seed, "largest": args.largest, "baseline": base, "candidate": cand,
+        row = {"seed": seed, "profile": args.profile, "largest": args.largest, "baseline": base, "candidate": cand,
                "quarter_score": score,
                "lower": cand["loss"] is not None and base["loss"] is not None and cand["loss"] < base["loss"]}
         rows.append(row)
