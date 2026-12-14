@@ -20,9 +20,12 @@ def R(i, f):
     return {"introduced": i, "fixed": f}
 
 
-def rel(pkg, v, *requires, eco="wren", day=0, raw_requires=None):
+_ABSENT = object()
+
+
+def rel(pkg, v, *requires, eco="wren", day=0, raw_requires=_ABSENT):
     body = {"ecosystem": eco, "package": pkg, "version": v, "day": day}
-    if raw_requires is not None:
+    if raw_requires is not _ABSENT:
         body["requires"] = raw_requires
     elif requires:
         body["requires"] = [{"package": q, "range": R(i, f)} for q, i, f in requires]

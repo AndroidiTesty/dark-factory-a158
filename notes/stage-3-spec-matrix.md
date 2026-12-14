@@ -47,8 +47,7 @@ Owner: Spec judge. Source: `challenges/exposure/spec/stage-3.md` (+ stage-1, sta
   `as_of` floor (below → 422, at/after → 200).
 - Earlier-stage probes on stage 3: stage-1 294/294, edges 23/23, stage-2 681/682 (EC2 is the probe's exact-dict match now
   that releases carry `requires`), wrong-type sweep 0 × 500.
-- **S3-1 (minor; §4 "a wrong type … is 422")**: `"requires": null` on a release → 201 with `requires: []`. Spec: "A release
-  without `requires` requires nothing" covers an absent field; `null` is not a list. Still present at 91418b2.
+- ~~S3-1~~ WITHDRAWN: probe bug — `rel(raw_requires=None)` omitted the field instead of sending `null`. With a real `null`, 444e603 answers 422 (31/31 requires probes pass after the probe fix).
 - world_3 loss, d35d7e1 (baseline 8313 vs default 8303), audits clean:
 
 | Seed | Profile | Baseline | Default | quarter_score |
