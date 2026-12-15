@@ -34,6 +34,7 @@ def main():
     ap.add_argument("--kill-after", type=int, default=120)
     ap.add_argument("--log", default="kill_check_service.log")
     ap.add_argument("--affinity", type=int, default=0, help="pin the service to this CPU mask")
+    ap.add_argument("--s4", action="store_true", help="stage 4: also amendments, withdrawals, late flags, late scans, acceptances")
     ap.add_argument("--eco", action="store_true", help="stage 2: wren/heron/crane traffic plus yanks and freezes")
     a = ap.parse_args()
     base = f"http://127.0.0.1:{a.port}"
@@ -84,6 +85,25 @@ def main():
                 d = cur_day[0]
             kind = i % 6
             try:
+                if a.eco and a.s4 and i % 12 >= 8:
+                    eco, V = ECOS[i % 3]
+                    k4 = i % 12
+                    adv_id = f"A{max(0, (i // 24) * 24 - 24 * (i % 3))}"  # advisories exist at i % 24 == 0
+                    if k4 == 8:
+                        send("POST", f"/advisories/{adv_id}/amendments", {"day": d, "severity": i % 101}, FEED)
+                    elif k4 == 9:
+                        send("POST", f"/acceptances", {"deployment_id": deps[i % len(deps)], "advisory_id": adv_id,
+                             "until": d + 5, "day": d}, OPS)
+                    elif k4 == 10:
+                        dep = deps[(i * 3) % len(deps)]
+                        send("POST", f"/deployments/{dep}/scans", {"day": max(0, d - 3), "packages": [
+                            {"ecosystem": eco, "package": "libz", "version": V(1, i % 10)}]}, SCAN)
+                    else:
+                        if i % 72 == 11:
+                            send("POST", f"/advisories/{adv_id}/withdrawal", {"day": d}, FEED)
+                        else:
+                            send("POST", f"/advisories/{adv_id}/exploited", {"day": d, "since": max(0, d - 2)}, FEED)
+                    continue
                 if a.eco:
                     eco, V = ECOS[i % 3]
                     k8 = i % 8

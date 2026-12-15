@@ -66,3 +66,24 @@ Setup: 300 deployments × 30 packages, 600 advisories (180k open exposures), the
 3. The `known` recording covered one profile (standard), not shared, staggered or interrupted.
 
 All services I started (8302, 8402) are stopped.
+
+# Final clean check: tag `stage-4-safe` → f6e98b4
+
+- Fresh `git clone --branch stage-4-safe origin.git reviewer-final4` checks out f6e98b4. All four stage trees are identical to a09009f.
+- Started exactly as each RUN.md says: `python stage-3\app.py` on 8302 and `python stage-4\app.py` on 8402, with PORT and DATA_DIR set. Each was pinned to 2 CPUs (0x3 and 0xC).
+- **Harness** (checks\reviewer-s4-final-1):
+  - `stage 1: pass` — `8 passed in 8.72s`
+  - `stage 2: pass` — `12 passed in 19.85s`
+  - `stage 3: pass` — `6 passed in 8.47s`
+  - `stage 4: pass` — `6 passed in 12.83s`
+  - `highest contiguous stage: 4`
+- **Dashboard (Chromium):** `DASHBOARD: 42/42 passed`.
+- **Hard kill and restart including stage-4 writes** (`kill_check.py --eco --s4 --affinity 12`; this closes the earlier gap):
+  - Traffic was wren, heron and crane releases, advisories, scans, late scans 3 days back, yanks, freezes, changes and plans, plus amendments, acceptances, late flags with `since`, and withdrawals.
+  - Successful requests before the kill (service log): 29 amendments (200), 11 acceptances (201), 11 late flags (200), 8 withdrawals (200), 180 scans, 41 advisories, 60 releases, 36 plans, 37 freezes, 40 changes and 10 yanks. 131 refusals were also recorded and replayed.
+  - **605 responses replayed with identical status and body, 0 mismatches.** The highest day (55) was kept.
+  - The first attempt (521 replays, 0 mismatches) had sent amendment ranges in the wrong ecosystem's version format, so all its amendments were refused with 422. The script was fixed and rerun; only the rerun counts for the gap.
+
+## Verdict: **PASS**
+
+The container path has still never been executed here. All services stopped.
