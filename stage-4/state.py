@@ -176,10 +176,11 @@ class Deployment:  # pylint: disable=too-many-instance-attributes
         self._frozen = None
 
     def freeze_timeline(self) -> tuple:
-        """An immutable copy of the timeline, kept until the timeline changes."""
+        """An immutable copy of the timeline, kept until the timeline changes. Each record
+        keeps its own frozen copy (`_f`) until that record changes, so a deployment whose
+        timeline grew copies references to the records that did not change."""
         if self._frozen is None:
-            self._frozen = tuple((r["advisory_id"], r["key"], r["opened_day"], r["closed"],
-                                  tuple(tuple(c) for c in r["changes"])) for r in self.records)
+            self._frozen = tuple(freeze_record(r) for r in self.records)
         return self._frozen
 
     def setting_on(self, day: int) -> tuple:
@@ -197,6 +198,15 @@ class Deployment:  # pylint: disable=too-many-instance-attributes
                 "criticality": self.criticality, "windows": list(self.windows),
                 "packages": package_rows(self.packages.items()),
                 "last_scan_day": self.last_scan_day}
+
+
+def freeze_record(record: dict) -> tuple:
+    """(advisory_id, key, opened_day, closed, changes) of a timeline record, cached on it."""
+    frozen = record.get("_f")
+    if frozen is None:
+        frozen = record["_f"] = (record["advisory_id"], record["key"], record["opened_day"],
+                                 record["closed"], tuple(tuple(c) for c in record["changes"]))
+    return frozen
 
 
 class State:  # pylint: disable=too-many-instance-attributes,too-many-public-methods
@@ -381,6 +391,7 @@ class State:  # pylint: disable=too-many-instance-attributes,too-many-public-met
                     not inside(order(advisory.ecosystem, v), cover):
                 if record is not None:
                     record["closed"] = day
+                    record["_f"] = None
                     del dep.exposures[a]
                     changed = True
                 continue
@@ -393,14 +404,18 @@ class State:  # pylint: disable=too-many-instance-attributes,too-many-public-met
                 dep.records.append(record)
                 changed = True
             change = [day, v, via]
+            before = record["changes"][-1] if record["changes"] else None
             if record["changes"] and record["changes"][-1][0] == day:
                 record["changes"].pop()
             if not record["changes"] or record["changes"][-1][1:] != change[1:]:
                 record["changes"].append(change)
+            if (record["changes"][-1] if record["changes"] else None) != before:
+                record["_f"] = None              # the record changed: freeze it again
+                changed = True
             record["version"], record["via"] = v, via
-            changed = True
         if changed or running is not None:
             dep.touched()
+        if changed:
             self._sorted = None
 
     def _rebuild(self, dep: Deployment) -> None:
