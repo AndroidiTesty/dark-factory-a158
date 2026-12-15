@@ -327,6 +327,44 @@ class Contract(Base):
         self.assertEqual(self.call("GET", "/deployments/d1", OPS)[0], 200)
 
 
+class GroupCommit(Base):
+    def test_concurrent_writes_share_fsyncs_and_answer_only_when_durable(self):
+        import threading  # pylint: disable=import-outside-toplevel
+        import time  # pylint: disable=import-outside-toplevel
+        from unittest import mock  # pylint: disable=import-outside-toplevel
+        real, calls = os.fsync, []
+
+        def slow_fsync(fd):
+            calls.append(fd)
+            time.sleep(0.02)          # a slow disk: 50 serial fsyncs would take 1 s
+            real(fd)
+
+        problems, barrier = [], threading.Barrier(50)
+
+        def write(i):
+            barrier.wait()
+            key = f"g{i}"
+            status, _ = self.call("POST", "/releases", FEED,
+                                  {"package": "libz", "version": f"1.{i}.0", "day": 0}, key)
+            seq = next(n for n, r in enumerate(self.svc.records) if r.get("key") == key)
+            if status != 201 or self.svc.journal.durable < seq:
+                problems.append((i, status, seq, self.svc.journal.durable))
+
+        with mock.patch("journal.os.fsync", slow_fsync):
+            started = time.monotonic()
+            threads = [threading.Thread(target=write, args=(i,)) for i in range(50)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            elapsed = time.monotonic() - started
+        self.assertEqual(problems, [])
+        self.assertLess(len(calls), 50)
+        self.assertLess(elapsed, 0.8)
+        self.restart()
+        self.assertEqual(len(self.svc.state.versions["libz"]), 50)
+
+
 class Plans(Base):
     def setUp(self):
         super().setUp()

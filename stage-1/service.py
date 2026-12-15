@@ -194,9 +194,15 @@ class Service:
         """Answer one request: (status, JSON-able body or None)."""
         with self.lock:
             try:
-                return self._route(method, target, headers, raw)
+                answer = self._route(method, target, headers, raw)
             except Refusal as refusal:
-                return error_body(refusal.status, refusal.code, refusal.message)
+                answer = error_body(refusal.status, refusal.code, refusal.message)
+            journal = self.journal
+            seq = journal.mark()
+        # Outside the lock: wait until an fsync covers this request's record and every record
+        # the answer may reflect. Concurrent waiters share one fsync (group commit).
+        journal.wait(seq)
+        return answer
 
     def _route(self, method, target, headers, raw):
         path, _, query = target.partition("?")

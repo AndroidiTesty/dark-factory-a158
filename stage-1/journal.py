@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 
 FILE = "journal.jsonl"
 
@@ -22,6 +23,13 @@ class Journal:
         os.makedirs(folder, exist_ok=True)
         self.path = os.path.join(folder, FILE)
         self.handle = None
+        # Group commit: records are written in order under the service lock; a request waits
+        # outside that lock until an fsync covers its record. One fsync serves every record
+        # written before it started.
+        self.cv = threading.Condition()
+        self.written = 0       # records handed to the OS
+        self.durable = 0       # records covered by a completed fsync
+        self.syncing = False
 
     def load(self) -> list[dict]:
         """Every complete record on disk, oldest first."""
@@ -53,18 +61,52 @@ class Journal:
             self.handle = open(self.path, "ab")  # pylint: disable=consider-using-with
         return self.handle
 
-    def append(self, record: dict) -> None:
+    def append(self, record: dict) -> int:
+        """Write `record` (not yet durable); returns its sequence number for `wait`. Callers
+        hold the service lock, so records reach the file in order."""
         handle = self._open()
         handle.write(dumps(record))
         handle.flush()
-        if self.sync:
-            os.fsync(handle.fileno())
+        with self.cv:
+            self.written += 1
+            if not self.sync:
+                self.durable = self.written
+            return self.written
+
+    def mark(self) -> int:
+        """The sequence number a read must wait for: everything written so far."""
+        with self.cv:
+            return self.written
+
+    def wait(self, seq: int) -> None:
+        """Return once an fsync covers every record up to `seq`."""
+        with self.cv:
+            while self.durable < seq:
+                if self.syncing:
+                    self.cv.wait()
+                    continue
+                self.syncing = True
+                target, handle = self.written, self.handle
+                self.cv.release()
+                try:
+                    if handle is not None:
+                        os.fsync(handle.fileno())
+                finally:
+                    self.cv.acquire()
+                    self.syncing = False
+                    self.durable = max(self.durable, target)
+                    self.cv.notify_all()
 
     def rewrite(self, records: list[dict]) -> None:
-        """Replace the whole journal atomically with `records`."""
-        if self.handle is not None:
-            self.handle.close()
-            self.handle = None
+        """Replace the whole journal atomically with `records`. Pending records of the old
+        journal are flushed first so no fsync runs on a closed handle."""
+        self.wait(self.mark())
+        with self.cv:
+            while self.syncing:
+                self.cv.wait()
+            if self.handle is not None:
+                self.handle.close()
+                self.handle = None
         temp = self.path + ".tmp"
         with open(temp, "wb") as target:
             for record in records:
@@ -78,6 +120,8 @@ class Journal:
                 os.fsync(fd)
             finally:
                 os.close(fd)
+        with self.cv:
+            self.durable = self.written
 
     def close(self) -> None:
         if self.handle is not None:
