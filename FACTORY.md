@@ -1,0 +1,60 @@
+# FACTORY
+
+## Seats
+
+| Seat | Owns | Hands off to | Rejects when |
+|---|---|---|---|
+| lead | plan, task order, decisions, tags, final report | everyone, by @handle and board task | a seat reports done without the Reviewer's report |
+| builder | the stage folder: code, Dockerfile, RUN.md, unit tests | reviewer and spec_judge, by posting the pushed hash | — (fixes the defects sent to it) |
+| spec_judge | independent conformance probes written from the spec text only; the list of clauses the shipped checks never ask | builder (defects with input/expected/observed); lead (results) | the observed behaviour differs from a spec clause |
+| reviewer | independent acceptance of a given hash: harness, hard-kill restart, load, score estimate, clean clone, rubric | lead and builder (ACCEPT/REJECT with evidence paths) | any check fails or evidence is missing |
+
+All four seats run Claude Code with model `claude-opus-5-5`. Each seat works in its own clone of
+one bare repository and commits under its own name, and history is never rewritten.
+
+## Flow per stage
+
+1. The lead reads the job and writes `PLAN.md`: tasks, one owner each, acceptance criteria and a
+   port per seat that starts a service. The lead publishes the plan to the room and puts one board
+   task on each seat. The handoff message pastes the complete task and spec.
+2. builder and spec_judge work in parallel: the implementation, and probes from the spec alone.
+   Their two readings of the spec meet only at the probe run.
+3. The reviewer checks the exact pushed hash on a clean clone.
+4. On ACCEPT, the lead tags the hash as the safety copy (`stage-N-safe`).
+5. Improve-after-done: the reviewer names the remaining weak point. The lead assigns one
+   improvement, and the new commit is kept only if every check passes again; otherwise the factory
+   returns to the tag. At most 2 rounds or 30 minutes.
+6. The lead posts `STAGE N FINAL` with the commit, the harness lines and what is left open.
+
+## Design choices and their cost
+
+- **Two independent readings of the spec.** Probes come from a seat that never sees the
+  implementation first. Cost: one extra seat's tokens. Benefit: defects the shipped checks
+  (about 3% of the suite) never ask about are caught.
+- **A decision log instead of questions.** Ambiguities go to `DECISIONS.md` with the literal-text
+  reason, and no human is asked. Example: the shape of the new-token request body (decision 4).
+- **A test-copying guard.** The reviewer flags any constant or model taken from the simulator or
+  test code. The lead removes it even at some cost in score (decision 5), because code written to
+  the tests disqualifies an entry.
+- **No container runtime on the build machine.** Checks run against a host process started as
+  `RUN.md` says, and persistence is proven by hard-killing that process (decision 1). Cost: the
+  Docker build itself is reviewed by reading it, not by running it.
+
+## Measured (stage 1)
+
+- Dispatch to the builder's first pushed hash: about 21 minutes. To the reviewer's ACCEPT: about
+  31 minutes.
+- First hash, 93d7cf7: harness 8/8, spec probes 369/369 plus 11/11 restart checks, reviewer's
+  blind set 109/109. Slowest response under 50 in flight: 0.11 s on a quiet machine, 0.94 s with
+  other seats generating. Peak memory: 49 MB.
+- Exposure estimate (world_1, 5 seeds, against the same build in starting-policy mode): mean 50.3.
+- Token use per model: `usage.json` (generated at submission).
+
+## How bad work is caught
+
+- The spec_judge's probes and the reviewer's own blind set are two test suites written apart from
+  each other and from the builder.
+- The reviewer accepts only a hash it ran itself on a clean clone.
+- The safety tag: an improvement that breaks a check is dropped and the factory returns to the tag.
+- Stage 1 example: the reviewer found that the planner held a timing constant taken from the
+  simulator. It was removed in improve round 1 (board #4).
