@@ -64,3 +64,26 @@ Check: `python -m harness run --track exposure --base-url http://127.0.0.1:<stag
 
 ## Status (stage 2)
 S2-1/S2-2 done (67efffb), S2-3 probes pass, S2-4 ACCEPT, S2-5 round 1 kept (c938718), round 2 not run (DECISIONS.md #9). Tag `stage-2-safe`.
+
+# PLAN — Stage 3 (track: exposure)
+
+`stage-1/` and `stage-2/` are frozen at their tags. Stage 3 lives in `stage-3/`, a copy of `stage-2/` extended to the stage-3 spec.
+Stage 4 material stays closed until `STAGE 3 FINAL`.
+Check: `python -m harness run --track exposure --base-url http://127.0.0.1:<s3> --previous-base-url http://127.0.0.1:<s2> --stages 1 2 3 --implementation-stage 3 --out C:\a158b\band-work\checks\<new>`
+
+## Ports
+
+| Seat | Stage-3 | Stage-2 (previous) | Other |
+|---|---|---|---|
+| builder | 8301 | 8201 | |
+| reviewer | 8302 | 8202 | 8304 stage-3 in starting-policy mode |
+| spec_judge | 8303 | 8203 | |
+
+## Stage 3 tasks
+
+| # | Task | Owner | Acceptance |
+|---|---|---|---|
+| S3-1 | Copy `stage-2/` to `stage-3/`; requires on releases; `via`; rule 3 (requirements hold after a deployment's upgrades together) and the new rule 4 (sets of upgrades); `as_of` on exposures, summary and deployment; stage-2 export import; the stage-3 starting policy behind the env var; improved planner (the structural change carried over from decision 9) as the default. | builder | Own harness run (stages 1 2 3) green; hard-kill restart keeps history for `as_of`; `as_of` and plans stay under 1 s at the §2 volume; hash posted. |
+| S3-2 | Spec-only probes `factory-checks/stage-3/`: requires validation, `via` (diamonds, cycles, empty), rules 3 and 4 with sets (the spec's example and variants), `as_of` (every field, 422 order after limit/after, the import floor), stage-2 import; rerun of the stage-1 and stage-2 probes against stage 3; list of clauses the shipped checks never ask. | spec_judge | Probes committed; results on latest builder hash; defects to builder. |
+| S3-3 | Independent review: harness with `--previous-base-url`, hard kill, 50 in flight including `as_of` reads, `world_3` estimate over every profile in `world_3.PROFILES` (>=2 seeds each) against starting-policy mode, clean clone, Rubric. | reviewer | ACCEPT/REJECT with evidence. |
+| S3-4 | Tag `stage-3-safe`; improve-after-done; docs; `STAGE 3 FINAL`. | lead | Tag on a Reviewer-ACCEPTed commit. |
