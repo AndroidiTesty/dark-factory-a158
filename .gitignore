@@ -1,0 +1,16 @@
+# Build artefacts and caches (any language)
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.venv/
+node_modules/
+dist/
+target/
+bin/
+obj/
+*.class
+*.o
+.gradle/
+.DS_Store
+Thumbs.db
