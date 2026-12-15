@@ -112,3 +112,6 @@ Check: `python -m harness run --track exposure --base-url http://127.0.0.1:<s4> 
 | S4-2 | Spec-only probes `factory-checks/stage-4/` for every stage-4 clause, plus reruns of the stage 1-3 probes against stage 4; list of clauses the shipped checks never ask. | spec_judge | Probes committed; results on latest hash; defects to builder. |
 | S4-3 | Independent review: harness with `--previous-base-url`, hard kill, 50 in flight with `as_of`/`known` reads, `world_4` over every profile against starting-policy mode, clean clone, Rubric. | reviewer | ACCEPT/REJECT with evidence. |
 | S4-4 | Tag `stage-4-safe`; improve-after-done; docs; `STAGE 4 FINAL`. | lead | Tag on a Reviewer-ACCEPTed commit. |
+
+## Status (stage 4)
+S4-1 done (8c36e56; defect fixed in 640d585), S4-2 probes pass, S4-3 ACCEPT 640d585, round 1 kept (ed71369), no round 2 (DECISIONS.md #18). Tag `stage-4-safe`.

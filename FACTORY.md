@@ -101,6 +101,23 @@ one bare repository and commits under its own name, and history is never rewritt
 - Final commit af84ad3: spec_judge's stage-3 probes 146/146, stage-2 probes 265/265, stage-1 probes 369/369.
 - Not verified here: a clean-container build of `stage-3/`.
 
+## Measured (stage 4)
+
+- First hash 8c36e56: the spec_judge and the reviewer independently found the same defect: the publication record lacked
+  `amended_day`/`withdrawn_day`. Fixed in 640d585 (one line). On 640d585: spec_judge's probes stage 4 160/160 plus
+  restart 9/9, stage 3 146/146, stage 2 279/279, dashboard 203/203, stage 1 369/369; reviewer's blind set 91/91.
+- Harness stages 1-4 8/8, 12/12, 6/6 and 6/6 (x3, reviewer). A hard kill keeps the full history, so as_of and known reads
+  of every past day are identical (3/3).
+- Exposure estimate (world_4, 4 profiles x 4 seeds, against the same build in starting-policy mode): mean 60.3, none below
+  the starting policy, every audit OK.
+- Improve round 1 (ed71369): the first write of each day froze every changed timeline for `known` (up to 0.29 s, and once
+  over 1 s on a loaded machine). The per-record frozen cache brings it to 0.02-0.19 s; the slowest request is 0.271 s
+  against 0.324 s. Losses are identical, and a deterministic sort makes runs repeat (decision 17). Kept. No round 2
+  (decision 18).
+- The machine itself failed once: a disk-latency episode (sync p99 130 ms) timed out every service. The reviewer detected
+  it with a control run of the accepted hash and re-measured, instead of rejecting the candidate.
+- Not verified here: a clean-container build of any stage folder.
+
 ## How bad work is caught
 
 - The spec_judge's probes and the reviewer's own blind set are two test suites written apart from
