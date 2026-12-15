@@ -12,6 +12,20 @@
 All four seats run Claude Code with model `claude-opus-5-5`. Each seat works in its own clone of
 one bare repository and commits under its own name, and history is never rewritten.
 
+## Standing it up
+
+1. Make one bare Git repository (the result repo) and one clone per seat, each with its own
+   `user.name`. Keep the kickoff/spec package and a Python environment for the checks outside it.
+2. In Band Desktop, create four local Claude Code seats (`lead`, `builder`, `spec_judge`,
+   `reviewer`), each with its working directory set to its own clone. Give each seat its mandate
+   from `mandates/<seat>.md` as its instructions.
+3. Create one room, add the four seats, and confirm that each seat answers a direct `@handle`
+   message.
+4. Post the job for one stage to the lead only: the spec, the repository paths and how checks are
+   run. From then on the seats work by `@handle` messages and room board tasks. Handoffs go in
+   this order: lead → builder and spec_judge (in parallel) → reviewer → lead.
+5. No seat asks a human anything. Ambiguities go to the lead, who logs them in `DECISIONS.md`.
+
 ## Flow per stage
 
 1. The lead reads the job and writes `PLAN.md`: tasks, one owner each, acceptance criteria and a
@@ -44,19 +58,25 @@ one bare repository and commits under its own name, and history is never rewritt
 
 - Dispatch to the builder's first pushed hash: about 21 minutes. To the reviewer's ACCEPT: about
   31 minutes.
-- First hash, 93d7cf7: harness 8/8, spec probes 369/369 plus 11/11 restart checks, reviewer's
-  blind set 109/109. Slowest response under 50 in flight: 0.11 s on a quiet machine, 0.94 s with
+- First hash, 93d7cf7: harness 8/8, spec_judge's probes 369/369 plus 11/11 restart checks,
+  reviewer's blind set 109/109. Slowest response under 50 in flight: 0.11 s on a quiet machine, 0.94 s with
   other seats generating. Peak memory: 49 MB.
 - Exposure estimate (world_1, 5 seeds, against the same build in starting-policy mode): mean 50.3.
 - Improve round 1 (456ea48): the planner's timing constant copied from the simulator was removed
   (decision 5). Mean estimate 50.3 -> 48.8, every seed above the starting policy. Kept.
 - Improve round 2 (3fc7b24): disk writes moved outside the request lock, and concurrent writes share
-  one fsync. Slowest of 3x1000 requests at 50 in flight: 0.09-0.10 s against 0.11-0.12 s on a fast
+  one fsync. The reviewer ran the probes 369/369 and the restart phases 11/11 three times. Slowest of 3x1000 requests at 50 in flight: 0.09-0.10 s against 0.11-0.12 s on a fast
   disk, and 0.11-0.12 s against 0.63-0.65 s with a 20 ms fsync. Seed losses identical. Kept.
 - The review loop caught its own bad evidence: the round-2 builder showed that the reviewer's load
   script timed TCP connects, and the reviewer re-measured with warmed clients before ACCEPT.
+- Final commit 3c3aa30 (tag `stage-1-safe`): the spec_judge's probes 369/369 plus 11/11 restart
+  checks, and the reviewer's harness 3/3 runs plus blind set 109/109 on a clean clone of the tag.
 - Dispatch to STAGE 1 FINAL: about 70 minutes.
-- Token use per model: `usage.json` (generated at submission).
+- **Not verified here:** gate 3, that `stage-1/` builds and serves from a clean container. The
+  machine has no container runtime. The Dockerfile was reviewed by reading it (stdlib only, it
+  copies every imported module, no network at run time). The service was run as a host process,
+  and restart was proven on that process, not in a container.
+- Token use per model: `usage.json`, generated with `harness usage` at submission because it needs every seat's sessions (decision 6). It is not measured per seat yet.
 
 ## How bad work is caught
 
