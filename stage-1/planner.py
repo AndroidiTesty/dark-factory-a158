@@ -15,19 +15,18 @@ The improved planner differs from the starting policy in what it ranks and where
   advisories' ranges);
 * it values an upgrade by the expected weight it removes over the days until the deployment's
   next window plus a horizon, counting exposures about to become overdue (x5) and the chance
-  that a not-yet-exploited advisory is exploited (x10), from its likelihood (§7, per mille).
+  that a not-yet-exploited advisory is exploited (x10), taken as its likelihood (§7, per
+  mille) over the span.
 """
 from __future__ import annotations
 
 import bisect
-import math
 import os
 
 from rules import fix_by, inside, parse_version, weight
 
 HORIZON = int(os.environ.get("EXPOSURE_HORIZON", "7"))
 GAP_SCALE = float(os.environ.get("EXPOSURE_GAP_SCALE", "1.0"))
-EXPLOIT_MEAN = 10.0          # mean delay from publication to exploitation the feed's world shows
 
 
 def plan(state, day: int, slots: int, policy: str = "improved") -> list[dict]:
@@ -88,14 +87,6 @@ def _gap(windows: list, day: int) -> int:
     return min(((x - w - 1) % 7) + 1 for x in windows)
 
 
-def _exploit_cdf(likelihood: int, published: int, t: int) -> float:
-    """P(exploited on or before day t) under the feed's model: with probability `likelihood`
-    per mille, on day published + 1 + floor(Exp(mean 10))."""
-    if t <= published:
-        return 0.0
-    return likelihood / 1000.0 * (1.0 - math.exp(-(t - published) / EXPLOIT_MEAN))
-
-
 def _expected(base: int, advisory, due: int, day: int, span: int) -> float:
     """Expected sum of an exposure's weight over days day .. day+span-1."""
     total = 0.0
@@ -103,13 +94,11 @@ def _expected(base: int, advisory, due: int, day: int, span: int) -> float:
         for t in range(day, day + span):
             total += 10.0 * (5.0 if t > due else 1.0)
         return base * total
-    p = advisory.likelihood
-    pub = advisory.published_day
-    now = _exploit_cdf(p, pub, day)
-    rest = 1.0 - now
+    # §7: likelihood is the per-mille chance the advisory is exploited; taken here as that
+    # chance over the whole span, with no assumption about when within it.
+    factor = 1.0 + 9.0 * advisory.likelihood / 1000.0
     for t in range(day, day + span):
-        q = (_exploit_cdf(p, pub, t) - now) / rest if rest > 0 else 0.0
-        total += (1.0 + 9.0 * q) * (5.0 if t > due else 1.0)
+        total += factor * (5.0 if t > due else 1.0)
     return base * total
 
 
