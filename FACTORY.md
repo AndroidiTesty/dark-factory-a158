@@ -78,6 +78,17 @@ one bare repository and commits under its own name, and history is never rewritt
   and restart was proven on that process, not in a container.
 - Token use per model: `usage.json`, generated with `harness usage` at submission because it needs every seat's sessions (decision 6). It is not measured per seat yet.
 
+## Measured (stage 2)
+
+- First hash 67efffb: harness stages 1+2 8/8 and 12/12 (x3, reviewer), spec_judge's probes 279/279 API, 203/203 dashboard
+  (Chromium), stage-1 probes against stage 2 369/369, restart 11/11; reviewer's blind set 161/161, dashboard 31/31.
+- Hard kill during 50 concurrent writers 3/3; slowest of 50 in flight 0.11-0.13 s. A stage-1 export imports and continues.
+- Exposure estimate (world_2, 5 seeds, against the same build in starting-policy mode): mean 58.7, every audit OK.
+- Improve round 1 (c938718): the dashboard says how many exposures it shows, with empty and error states. Kept.
+  Round 2 was not run (decision 9).
+- Dispatch to STAGE 2 FINAL: about 35 minutes.
+- Not verified here: gate 3 / clean-container build of `stage-2/` (no container runtime).
+
 ## How bad work is caught
 
 - The spec_judge's probes and the reviewer's own blind set are two test suites written apart from
@@ -86,4 +97,5 @@ one bare repository and commits under its own name, and history is never rewritt
 - The safety tag: an improvement that breaks a check is dropped and the factory returns to the tag.
 - Stage 1 example: the reviewer found that the planner held a timing constant taken from the
   simulator. It was removed in improve round 1 (board #4).
+- Stage 2: the reviewer caught a bad round-2 suggestion of its own (adding a non-root USER) and withdrew it before it was assigned.
 - Stage 1 tags: `stage-1-safe` moved 93d7cf7 -> 456ea48 -> final, each time after a Reviewer ACCEPT.

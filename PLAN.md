@@ -61,3 +61,6 @@ Check: `python -m harness run --track exposure --base-url http://127.0.0.1:<stag
 | S2-4 | Independent review: harness with `--previous-base-url`, hard kill, 50 in flight, `world_2` estimate against starting-policy mode (>=3 seeds), clean clone, Rubric incl. App (dashboard). | reviewer | ACCEPT/REJECT with evidence. |
 | S2-5 | Tag `stage-2-safe`; improve-after-done (max 2 rounds / 30 min); FACTORY.md/README; `STAGE 2 FINAL`. | lead | Tag on a Reviewer-ACCEPTed commit. |
 | S2-M | Each seat commits its own mandate as `mandates/<seat>.md` (starts with `Harness:` and `Model:`; generic: no track vocabulary). | each seat | File present, `harness check` mandate lines pass. |
+
+## Status (stage 2)
+S2-1/S2-2 done (67efffb), S2-3 probes pass, S2-4 ACCEPT, S2-5 round 1 kept (c938718), round 2 not run (DECISIONS.md #9). Tag `stage-2-safe`.
