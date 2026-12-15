@@ -331,7 +331,7 @@ def p_filter(c):
          observed=r)
     r = get(OPS, "/exposures?ecosystem=heron&after=d1/A-heron")
     c.ok(r.status == 200 and [x["deployment_id"] for x in r.json["exposures"]] == ["d3"], "ecosystem + after", observed=r)
-    for bad in ["HERON", "pip", "plain,wren"]:
+    for bad in ["HERON", "pip", "plain,wren", ""]:  # "" per DECISIONS.md #8
         c.status(get(OPS, "/exposures?ecosystem=" + bad), 422, "validation_failed", "?ecosystem=%s" % bad)
 
 
