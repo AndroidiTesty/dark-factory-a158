@@ -143,7 +143,7 @@ def p_grammar_other(c):
                                         "ranges": [rng("1.0.0-rc.1", None)], "severity": 1, "likelihood": 1,
                                         "day": 0}), 422, "validation_failed", "wren-only text in a heron range")
     c.status(post(FEED, "/advisories", {"advisory_id": "A", "ecosystem": "crane", "package": "libz",
-                                        "ranges": [rng("1:0.9~rc1", "2.0-1")], "severity": 1, "likelihood": 1,
+                                        "ranges": [rng("0.9~rc1", "1:2.0-1")], "severity": 1, "likelihood": 1,
                                         "day": 0}), 201, what="crane range bounds in crane grammar")
     c.status(post(FEED, "/advisories", {"advisory_id": "B", "package": "libz", "ranges": [rng("2.0", None)],
                                         "severity": 1, "likelihood": 1, "day": 0}), 422, "validation_failed",
