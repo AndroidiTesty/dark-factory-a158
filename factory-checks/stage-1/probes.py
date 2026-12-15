@@ -31,6 +31,17 @@ def new_key():
     return "probe-key-%d" % next(_KEYS)
 
 
+STRIP_PLAIN = False  # --stage2: drop "ecosystem": "plain" that stage 2 adds to every record
+
+
+def _strip(v):
+    if isinstance(v, dict):
+        return {k: _strip(x) for k, x in v.items() if not (k == "ecosystem" and x == "plain")}
+    if isinstance(v, list):
+        return [_strip(x) for x in v]
+    return v
+
+
 class Resp:
     def __init__(self, status, text):
         self.status = status
@@ -39,6 +50,8 @@ class Resp:
             self.json = json.loads(text) if text else None
         except ValueError:
             self.json = None
+        if STRIP_PLAIN and self.json is not None:
+            self.json = _strip(self.json)
 
     @property
     def code(self):
@@ -1038,7 +1051,7 @@ def p_export(c):
     c.status(r, 204, what="import")
     for p, t in snap.items():
         g = get(OPS, p)
-        c.ok(g.status == 200 and g.json == json.loads(t), "GET %s same after import" % p, observed=g)
+        c.ok(g.status == 200 and g.json == Resp(200, t).json, "GET %s same after import" % p, observed=g)
     c.status(post(FEED, "/releases", {"package": "other", "version": "1.0.0", "day": 9}), 201,
              what="pre-import state replaced")
     c.status(post(FEED, "/releases", {"package": "z", "version": "2.0.0", "day": 8}), 409, "stale_time",
@@ -1103,7 +1116,7 @@ def restart_after(c, state_file):
     c.ok(st["last_status"] == 201, "last pre-kill request was 201", observed=st["last_status"])
     for p, t in st["snap"].items():
         g = get(OPS, p)
-        c.ok(g.status == 200 and g.json == json.loads(t), "GET %s same after restart" % p, observed=g)
+        c.ok(g.status == 200 and g.json == Resp(200, t).json, "GET %s same after restart" % p, observed=g)
     c.status(post(FEED, "/releases", {"package": "libz", "version": "9.0.0", "day": 5}), 409, "already_released",
              "last acknowledged release persisted")
     c.status(post(FEED, "/releases", {"package": "libz", "version": "9.0.1", "day": 4}), 409, "stale_time",
@@ -1111,9 +1124,9 @@ def restart_after(c, state_file):
     c.status(get(T1, "/deployments/d2"), 401, "unauthenticated", "rotated token persisted")
     c.status(get("t1-r", "/deployments/d2"), 200, what="new token persisted")
     r = post(OPS, "/plans", {"day": 3, "slots": 1}, key=st["k_plan"])
-    c.ok(r.status == 201 and r.json == json.loads(st["plan"]), "plan replay after restart", observed=r)
+    c.ok(r.status == 201 and r.json == Resp(201, st["plan"]).json, "plan replay after restart", observed=r)
     r = post(FEED, "/releases", {"package": "libz", "version": "1.0.0", "day": 3}, key=st["k_ref"])
-    c.ok(r.status == 409 and r.json == json.loads(st["ref"]), "refusal replay after restart", observed=r)
+    c.ok(r.status == 409 and r.json == Resp(409, st["ref"]).json, "refusal replay after restart", observed=r)
 
 
 # ================================================================ main
@@ -1126,8 +1139,12 @@ def main():
     ap.add_argument("--restart-phase", choices=["before", "after"])
     ap.add_argument("--state", default="restart-state.json")
     ap.add_argument("-q", action="store_true", help="print only failures and the totals")
+    ap.add_argument("--stage2", action="store_true",
+                    help="target is a stage-2 service: ignore the added \"ecosystem\": \"plain\" fields")
     a = ap.parse_args()
     BASE = a.base_url.rstrip("/")
+    global STRIP_PLAIN
+    STRIP_PLAIN = a.stage2
     global _KEYS
     import random
     _KEYS = itertools.count(random.randint(1, 10 ** 9) * 1000)
