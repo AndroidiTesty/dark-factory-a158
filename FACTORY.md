@@ -90,6 +90,16 @@ one bare repository and commits under its own name, and history is never rewritt
 - Dispatch to STAGE 2 FINAL: about 35 minutes.
 - Not verified here: gate 3 / clean-container build of `stage-2/` (no container runtime).
 
+## Measured (stage 3)
+
+- First hash bad3918: harness stages 1-3 8/8, 12/12 and 6/6 (x3, reviewer). spec_judge's probes: stage 3 146/146 plus 13/13 restart;
+  stage 2 265/265; stage 1 369/369; dashboard 203/203. Reviewer's blind set 67/67. as_of history survives a hard kill (3/3).
+- Slowest of 50 in flight with as_of reads: 0.12 s; a 1000-slot plan beside 49 as_of reads: 0.21 s.
+- The reviewer RETURNed the planner: on one standard quarter it lost 22% more than the starting policy (score 0).
+- Improve round 1 (74a22c6): cause found from the plans (plain upgrades grouped as if they shared one slot) and fixed.
+  12-quarter world_3 mean 33.6 -> 64.7, none below the starting policy, every audit OK. Kept. No round 2 (decision 12).
+- Not verified here: a clean-container build of `stage-3/`.
+
 ## How bad work is caught
 
 - The spec_judge's probes and the reviewer's own blind set are two test suites written apart from
@@ -99,4 +109,5 @@ one bare repository and commits under its own name, and history is never rewritt
 - Stage 1 example: the reviewer found that the planner held a timing constant taken from the
   simulator. It was removed in improve round 1 (board #4).
 - Stage 2: the reviewer caught a bad round-2 suggestion of its own (adding a non-root USER) and withdrew it before it was assigned.
+- Stage 3: the reviewer's every-profile score check caught a planner that scored 0 on one quarter type the builder had only sampled lightly. The fix doubled the mean.
 - Stage 1 tags: `stage-1-safe` moved 93d7cf7 -> 456ea48 -> final, each time after a Reviewer ACCEPT.

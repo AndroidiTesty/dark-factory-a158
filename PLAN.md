@@ -87,3 +87,6 @@ Check: `python -m harness run --track exposure --base-url http://127.0.0.1:<s3> 
 | S3-2 | Spec-only probes `factory-checks/stage-3/`: requires validation, `via` (diamonds, cycles, empty), rules 3 and 4 with sets (the spec's example and variants), `as_of` (every field, 422 order after limit/after, the import floor), stage-2 import; rerun of the stage-1 and stage-2 probes against stage 3; list of clauses the shipped checks never ask. | spec_judge | Probes committed; results on latest builder hash; defects to builder. |
 | S3-3 | Independent review: harness with `--previous-base-url`, hard kill, 50 in flight including `as_of` reads, `world_3` estimate over every profile in `world_3.PROFILES` (>=2 seeds each) against starting-policy mode, clean clone, Rubric. | reviewer | ACCEPT/REJECT with evidence. |
 | S3-4 | Tag `stage-3-safe`; improve-after-done; docs; `STAGE 3 FINAL`. | lead | Tag on a Reviewer-ACCEPTed commit. |
+
+## Status (stage 3)
+S3-1 done (bad3918), S3-2 probes pass, S3-3 correctness ACCEPT + planner RETURN, round 1 kept (74a22c6), no round 2 (DECISIONS.md #12). Tag `stage-3-safe`.
