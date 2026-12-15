@@ -33,12 +33,15 @@ def new_key():
 
 STRIP_PLAIN = False  # --stage2: drop "ecosystem": "plain" that stage 2 adds to every record
 STRIP_S3 = False     # --stage3: also drop "via" and "requires": [] that stage 3 adds
+STAGE4 = False       # --stage4: also drop null amended_day/withdrawn_day/accepted_until; late scans allowed
 
 
 def _drop(k, x):
     if STRIP_PLAIN and k == "ecosystem" and x == "plain":
         return True
     if STRIP_S3 and (k == "via" or (k == "requires" and x == [])):
+        return True
+    if STAGE4 and k in ("amended_day", "withdrawn_day", "accepted_until") and x is None:
         return True
     return False
 
@@ -59,7 +62,7 @@ class Resp:
             self.json = json.loads(text) if text else None
         except ValueError:
             self.json = None
-        if (STRIP_PLAIN or STRIP_S3) and self.json is not None:
+        if (STRIP_PLAIN or STRIP_S3 or STAGE4) and self.json is not None:
             self.json = _strip(self.json)
 
     @property
@@ -331,8 +334,12 @@ def p_order(c):
     # stale_time before state
     c.status(post(FEED, "/releases", {"package": "libz", "version": "1.0.0", "day": 1}), 409, "stale_time",
              "stale day + already released")
-    c.status(post(SCAN, "/deployments/d1/scans", {"day": 1, "packages": [{"package": "nope", "version": "1.0.0"}]}),
-             409, "stale_time", "stale day + unknown release")
+    if STAGE4:  # stage 4: a scan up to 14 days late is not stale; the state check answers
+        c.status(post(SCAN, "/deployments/d1/scans", {"day": 1, "packages": [{"package": "nope", "version": "1.0.0"}]}),
+                 409, "unknown_release", "late scan (stage 4) + unknown release")
+    else:
+        c.status(post(SCAN, "/deployments/d1/scans", {"day": 1, "packages": [{"package": "nope", "version": "1.0.0"}]}),
+                 409, "stale_time", "stale day + unknown release")
     # body before stale: stale day with invalid body -> 422
     c.status(post(FEED, "/releases", {"package": "libz", "version": "01.0.0", "day": 1}), 422, "validation_failed",
              "stale day + invalid body")
@@ -376,7 +383,10 @@ def p_stale(c):
              what="day 6 accepted: refusals did not raise the highest day")
     s = get(OPS, "/summary")
     c.ok(s.status == 200 and s.json.get("day") == 6, "summary day is highest accepted (6)", observed=s)
-    c.status(post(SCAN, "/deployments/d1/scans", {"day": 5, "packages": []}), 409, "stale_time", "stale scan")
+    if STAGE4:
+        c.status(post(SCAN, "/deployments/d1/scans", {"day": 5, "packages": []}), 200, what="late scan 1 day back (stage 4)")
+    else:
+        c.status(post(SCAN, "/deployments/d1/scans", {"day": 5, "packages": []}), 409, "stale_time", "stale scan")
     c.status(post(OPS, "/deployments/d1/changes", {"day": 5, "criticality": 1}), 409, "stale_time", "stale change")
     c.status(post(OPS, "/plans", {"day": 5, "slots": 1}), 409, "stale_time", "stale plan")
     c.status(post(OPS, "/tokens", {"team_id": "t1", "token": "nt", "day": 5}), 409, "stale_time", "stale token")
@@ -1150,13 +1160,15 @@ def main():
     ap.add_argument("-q", action="store_true", help="print only failures and the totals")
     ap.add_argument("--stage2", action="store_true",
                     help="target is a stage-2 service: ignore the added \"ecosystem\": \"plain\" fields")
+    ap.add_argument("--stage4", action="store_true", help="target is a stage-4 service")
     ap.add_argument("--stage3", action="store_true",
                     help="target is a stage-3 service: like --stage2, and ignore \"via\" and empty \"requires\"")
     a = ap.parse_args()
     BASE = a.base_url.rstrip("/")
-    global STRIP_PLAIN, STRIP_S3
-    STRIP_PLAIN = a.stage2 or a.stage3
-    STRIP_S3 = a.stage3
+    global STRIP_PLAIN, STRIP_S3, STAGE4
+    STRIP_PLAIN = a.stage2 or a.stage3 or a.stage4
+    STRIP_S3 = a.stage3 or a.stage4
+    STAGE4 = a.stage4
     global _KEYS
     import random
     _KEYS = itertools.count(random.randint(1, 10 ** 9) * 1000)

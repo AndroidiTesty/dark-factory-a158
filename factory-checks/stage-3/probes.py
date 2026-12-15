@@ -379,7 +379,7 @@ def p_as_of(c):
     plan(c, 16, 5, "plan on day 16")
     c.ok(summ("?as_of=8")["risk"] == (4 + 3) * 95 * 10, "history unchanged after a plan", observed=summ("?as_of=8"))
     # stale request does not enter history
-    c.status(post(SCAN, "/deployments/d2/scans", {"day": 3, "packages": []}), 409, "stale_time", "stale scan refused")
+    c.status(post(SCAN, "/deployments/d2/scans", {"day": 1, "packages": []}), 409, "stale_time", "stale scan refused")
     c.ok(summ("?as_of=3")["open_exposures"] == 1, "refused request left no trace in as_of 3", observed=summ("?as_of=3"))
 
 
@@ -487,8 +487,12 @@ def main():
     ap.add_argument("-q", action="store_true")
     ap.add_argument("--restart-phase", choices=["before", "after"])
     ap.add_argument("--state", default="restart3-state.json")
+    ap.add_argument("--stage4", action="store_true", help="target is stage 4: ignore its added null fields")
     ARGS = ap.parse_args()
     s1.BASE = ARGS.base_url.rstrip("/")
+    if ARGS.stage4:
+        s1.STRIP_S3 = False  # stage-3 probes check via/requires themselves
+        s1.STAGE4 = True
     if ARGS.stage2_url:
         ARGS.stage2_url = ARGS.stage2_url.rstrip("/")
     s1._KEYS = itertools.count(random.randint(1, 10 ** 9) * 1000)

@@ -613,9 +613,11 @@ def main():
     ap.add_argument("--stage1-url", default=None)
     ap.add_argument("-k", default=None)
     ap.add_argument("-q", action="store_true")
+    ap.add_argument("--stage4", action="store_true", help="target is stage 4")
     ap.add_argument("--stage3", action="store_true", help="target is stage 3: ignore \"via\" and empty \"requires\"")
     ARGS = ap.parse_args()
-    s1.STRIP_S3 = ARGS.stage3
+    s1.STRIP_S3 = ARGS.stage3 or ARGS.stage4
+    s1.STAGE4 = ARGS.stage4
     s1.BASE = ARGS.base_url.rstrip("/")
     if ARGS.stage1_url:
         ARGS.stage1_url = ARGS.stage1_url.rstrip("/")
