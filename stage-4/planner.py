@@ -330,7 +330,7 @@ class Planner:  # pylint: disable=too-many-instance-attributes
             running = dep.packages[package_key]
             now = self.covers(package_key, order(split(package_key)[0], running))
             then = self.covers(package_key, ordered)
-            for a in now - then:
+            for a in sorted(now - then):       # a fixed order: float sums repeat exactly
                 advisory = state.advisories[a]
                 e = dep.exposures.get(a)
                 due = e["fix_by"] if e is not None else fix_by(day, advisory.severity)
@@ -339,7 +339,7 @@ class Planner:  # pylint: disable=too-many-instance-attributes
                 if accepted is not None:      # weight 0 while accepted (stage 4)
                     value *= max(0, day + span - 1 - accepted) / span
                 total += value
-            for a in then - now:
+            for a in sorted(then - now):
                 advisory = state.advisories[a]
                 total -= _expected(dep.criticality * advisory.severity, advisory,
                                    fix_by(day, advisory.severity), day, span)
