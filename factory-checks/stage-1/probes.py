@@ -32,11 +32,20 @@ def new_key():
 
 
 STRIP_PLAIN = False  # --stage2: drop "ecosystem": "plain" that stage 2 adds to every record
+STRIP_S3 = False     # --stage3: also drop "via" and "requires": [] that stage 3 adds
+
+
+def _drop(k, x):
+    if STRIP_PLAIN and k == "ecosystem" and x == "plain":
+        return True
+    if STRIP_S3 and (k == "via" or (k == "requires" and x == [])):
+        return True
+    return False
 
 
 def _strip(v):
     if isinstance(v, dict):
-        return {k: _strip(x) for k, x in v.items() if not (k == "ecosystem" and x == "plain")}
+        return {k: _strip(x) for k, x in v.items() if not _drop(k, x)}
     if isinstance(v, list):
         return [_strip(x) for x in v]
     return v
@@ -50,7 +59,7 @@ class Resp:
             self.json = json.loads(text) if text else None
         except ValueError:
             self.json = None
-        if STRIP_PLAIN and self.json is not None:
+        if (STRIP_PLAIN or STRIP_S3) and self.json is not None:
             self.json = _strip(self.json)
 
     @property
@@ -1141,10 +1150,13 @@ def main():
     ap.add_argument("-q", action="store_true", help="print only failures and the totals")
     ap.add_argument("--stage2", action="store_true",
                     help="target is a stage-2 service: ignore the added \"ecosystem\": \"plain\" fields")
+    ap.add_argument("--stage3", action="store_true",
+                    help="target is a stage-3 service: like --stage2, and ignore \"via\" and empty \"requires\"")
     a = ap.parse_args()
     BASE = a.base_url.rstrip("/")
-    global STRIP_PLAIN
-    STRIP_PLAIN = a.stage2
+    global STRIP_PLAIN, STRIP_S3
+    STRIP_PLAIN = a.stage2 or a.stage3
+    STRIP_S3 = a.stage3
     global _KEYS
     import random
     _KEYS = itertools.count(random.randint(1, 10 ** 9) * 1000)
