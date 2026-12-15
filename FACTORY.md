@@ -86,6 +86,7 @@ one bare repository and commits under its own name, and history is never rewritt
 - Exposure estimate (world_2, 5 seeds, against the same build in starting-policy mode): mean 58.7, every audit OK.
 - Improve round 1 (c938718): the dashboard says how many exposures it shows, with empty and error states. Kept.
   Round 2 was not run (decision 9).
+- Final commit ef6d34c: spec_judge's API probes 279/279, dashboard 203/203, stage-1 probes on stage 2 369/369 and on stage-1/ 369/369.
 - Dispatch to STAGE 2 FINAL: about 35 minutes.
 - Not verified here: gate 3 / clean-container build of `stage-2/` (no container runtime).
 
