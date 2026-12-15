@@ -69,7 +69,10 @@ PAGE = """<!doctype html>
   .badge.open { color: var(--open); background: var(--open-bg); }
   .badge.overdue { color: var(--overdue); background: var(--overdue-bg); }
   .badge.exploited { color: var(--exploited); background: var(--exploited-bg); }
-  .meta { color: var(--muted); font-size: 13px; margin-top: 8px; }
+  .caption { margin: 0 0 10px; color: var(--muted); font-size: 14px; }
+  .caption strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .empty { margin: 8px 0 0; padding: 18px 12px; text-align: center; color: var(--muted);
+           border: 1px dashed var(--line); border-radius: 8px; }
   @media (max-width: 860px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 640px) {
     .tiles { grid-template-columns: 1fr 1fr; }
@@ -134,13 +137,13 @@ PAGE = """<!doctype html>
           </div>
         </div>
       </div>
-      <table>
+      <p id="caption" class="caption" aria-live="polite"></p>
+      <table id="table">
         <thead><tr><th>Deployment</th><th>Advisory</th><th>Package</th><th>Version</th>
           <th>Fix by</th><th>State</th></tr></thead>
         <tbody data-testid="exposures" id="rows"></tbody>
       </table>
-      <p id="empty" class="hint hidden">No open exposures in this view.</p>
-      <p id="meta" class="meta"></p>
+      <p id="empty" class="empty hidden">No open exposures<span id="empty-scope"></span>.</p>
     </section>
   </div>
 </main>
@@ -162,6 +165,7 @@ PAGE = """<!doctype html>
     opened = false;
     $("fleet").classList.add("hidden");
     $("rows").textContent = "";
+    $("caption").textContent = "";
     ["s-day", "s-open", "s-overdue", "s-exploited", "s-risk"].forEach(function (id) {
       $(id).textContent = "";
     });
@@ -197,6 +201,30 @@ PAGE = """<!doctype html>
     return e.exploited ? "exploited" : (e.overdue ? "overdue" : "open");
   }
 
+  // The caption above the table: how many of the open exposures the table shows.
+  function caption(shown, more, ecosystem, total) {
+    var node = $("caption");
+    node.textContent = "";
+    if (shown === 0) { node.classList.add("hidden"); return; }
+    node.classList.remove("hidden");
+    function add(text, strong) {
+      var part = document.createElement(strong ? "strong" : "span");
+      part.textContent = text;
+      node.appendChild(part);
+    }
+    add("Showing ");
+    if (!ecosystem) {
+      add(String(shown), true); add(" of "); add(String(total), true);
+      add(" open exposures, by deployment then advisory.");
+    } else if (more) {
+      add("the first "); add(String(shown), true);
+      add(" open " + ecosystem + " exposures; more exist.");
+    } else {
+      add("all "); add(String(shown), true);
+      add(" open " + ecosystem + " exposure" + (shown === 1 ? "" : "s") + ".");
+    }
+  }
+
   function render(summary, page, ecosystem) {
     $("s-day").textContent = String(summary.day);
     $("s-open").textContent = String(summary.open_exposures);
@@ -224,10 +252,11 @@ PAGE = """<!doctype html>
       body.appendChild(tr);
     });
     var shown = Math.min(page.exposures.length, 50);
+    var more = page.has_more || page.exposures.length > 50;
     $("empty").classList.toggle("hidden", shown !== 0);
-    $("meta").textContent = shown === 0 ? "" :
-      "Showing the first " + shown + (page.has_more || page.exposures.length > 50 ? " (more exist)" : "") +
-      (ecosystem ? " in " + ecosystem : "") + ", by deployment then advisory.";
+    $("table").classList.toggle("hidden", shown === 0);
+    $("empty-scope").textContent = ecosystem ? " in " + ecosystem : "";
+    caption(shown, more, ecosystem, summary.open_exposures);
     $("error").classList.add("hidden");
     $("error").textContent = "";
     $("intro").classList.add("hidden");
