@@ -48,6 +48,14 @@ one bare repository and commits under its own name, and history is never rewritt
   blind set 109/109. Slowest response under 50 in flight: 0.11 s on a quiet machine, 0.94 s with
   other seats generating. Peak memory: 49 MB.
 - Exposure estimate (world_1, 5 seeds, against the same build in starting-policy mode): mean 50.3.
+- Improve round 1 (456ea48): the planner's timing constant copied from the simulator was removed
+  (decision 5). Mean estimate 50.3 -> 48.8, every seed above the starting policy. Kept.
+- Improve round 2 (3fc7b24): disk writes moved outside the request lock, and concurrent writes share
+  one fsync. Slowest of 3x1000 requests at 50 in flight: 0.09-0.10 s against 0.11-0.12 s on a fast
+  disk, and 0.11-0.12 s against 0.63-0.65 s with a 20 ms fsync. Seed losses identical. Kept.
+- The review loop caught its own bad evidence: the round-2 builder showed that the reviewer's load
+  script timed TCP connects, and the reviewer re-measured with warmed clients before ACCEPT.
+- Dispatch to STAGE 1 FINAL: about 70 minutes.
 - Token use per model: `usage.json` (generated at submission).
 
 ## How bad work is caught
@@ -58,3 +66,4 @@ one bare repository and commits under its own name, and history is never rewritt
 - The safety tag: an improvement that breaks a check is dropped and the factory returns to the tag.
 - Stage 1 example: the reviewer found that the planner held a timing constant taken from the
   simulator. It was removed in improve round 1 (board #4).
+- Stage 1 tags: `stage-1-safe` moved 93d7cf7 -> 456ea48 -> final, each time after a Reviewer ACCEPT.

@@ -33,3 +33,6 @@ Order: S1-1 and S1-2 run in parallel → S1-3 → fixes loop (builder) → S1-3 
 - Each seat commits under its own name; no amend/rebase/squash; `git pull --rebase` is NOT allowed — use `git pull` (merge) before push.
 - No build artefacts, caches or data directories committed.
 - Builder owns `stage-1/`; spec_judge owns `factory-checks/`; Lead owns PLAN.md, DECISIONS.md, FACTORY.md, README.md.
+
+## Status (stage 1)
+S1-1 done (93d7cf7), S1-2 done (369/369), S1-3 ACCEPT, S1-4 round 1 kept (456ea48), round 2 kept (3fc7b24), S1-5 final: tag `stage-1-safe`.
