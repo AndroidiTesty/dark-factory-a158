@@ -36,3 +36,28 @@ Order: S1-1 and S1-2 run in parallel → S1-3 → fixes loop (builder) → S1-3 
 
 ## Status (stage 1)
 S1-1 done (93d7cf7), S1-2 done (369/369), S1-3 ACCEPT, S1-4 round 1 kept (456ea48), round 2 kept (3fc7b24), S1-5 final: tag `stage-1-safe`.
+
+# PLAN — Stage 2 (track: exposure)
+
+`stage-1/` is frozen at tag `stage-1-safe`. Stage 2 lives in `stage-2/`, a copy of `stage-1/` extended to the stage-2 spec.
+Later-stage material (spec 3-4, `test/stage_3..4`, `world_3..4.py`) stays closed until `STAGE 2 FINAL`.
+Check: `python -m harness run --track exposure --base-url http://127.0.0.1:<stage-2 port> --previous-base-url http://127.0.0.1:<stage-1 port> --stages 1 2 --implementation-stage 2 --out C:\a158b\band-work\checks\<new>`
+
+## Ports
+
+| Seat | Stage-2 service | Stage-1 service (previous) | Other |
+|---|---|---|---|
+| builder | 8201 | 8101 | |
+| reviewer | 8202 | 8102 | 8204 stage-2 in starting-policy mode |
+| spec_judge | 8203 | 8103 | |
+
+## Stage 2 tasks
+
+| # | Task | Owner | Acceptance |
+|---|---|---|---|
+| S2-1 | Copy `stage-1/` to `stage-2/` (no `.git`), then extend: ecosystems, four version grammars and orders, slot sharing, yanks, freezes, import of a stage-1 export, starting policy for stage 2 behind the env var, improved planner as default. | builder | Own harness run (stages 1 2) green; hard-kill restart; stage-1 export imports; hash posted. |
+| S2-2 | Dashboard `GET /dashboard` in `stage-2/`: every listed `data-testid`, coherent, responsive, clear in its error, empty and loaded states, no external host. | builder (after S2-1 API is pushed) | Browser probe by spec_judge passes; reviewer's rubric check. |
+| S2-3 | Spec-only probes `factory-checks/stage-2/`: version grammar and order in each ecosystem (incl. same-version-written-differently), slots, yanks, freezes, stage-1 import, ecosystem filter, dashboard states (Playwright, Chromium from the venv); list of clauses the shipped checks never ask. Also rerun stage-1 probes against `stage-2/`. | spec_judge | Probes committed; results on latest builder hash posted; defects to builder. |
+| S2-4 | Independent review: harness with `--previous-base-url`, hard kill, 50 in flight, `world_2` estimate against starting-policy mode (>=3 seeds), clean clone, Rubric incl. App (dashboard). | reviewer | ACCEPT/REJECT with evidence. |
+| S2-5 | Tag `stage-2-safe`; improve-after-done (max 2 rounds / 30 min); FACTORY.md/README; `STAGE 2 FINAL`. | lead | Tag on a Reviewer-ACCEPTed commit. |
+| S2-M | Each seat commits its own mandate as `mandates/<seat>.md` (starts with `Harness:` and `Model:`; generic: no track vocabulary). | each seat | File present, `harness check` mandate lines pass. |
