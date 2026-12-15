@@ -421,8 +421,9 @@ class Service:
                              for r in body["ranges"]],
                   "severity": body["severity"], "likelihood": body["likelihood"],
                   "published_day": body["day"], "exploited_day": None}
+        shown = {**record, "amended_day": None, "withdrawn_day": None}
         return {"op": "advisory", "day": body["day"], "advisory": record}, 201, \
-            {"advisory": record}
+            {"advisory": shown}
 
     def _do_exploited(self, ids, body, caller):
         advisory = self.state.advisories[ids[0]]
