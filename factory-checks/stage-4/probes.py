@@ -377,6 +377,16 @@ def p_accept(c):
     c.status(accept(OPS, "d1", "A", 30, 21), 409, "not_exposed", "closed exposure")
 
 
+@probe("S4 Accepted risk", "decision 16: accepted still open and exploited")
+def p_accept_exploited(c):
+    accept_setup()
+    accept(OPS, "d2", "A", 10, 1)
+    post(FEED, "/advisories/A/exploited", {"day": 2})
+    s = summ()
+    c.ok(s == {"day": 2, "open_exposures": 3, "overdue": 0, "exploited_open": 3, "risk": (3 + 5) * 95 * 10},
+         "accepted d2 counts in open_exposures and exploited_open, weighs 0", observed=s)
+
+
 @probe("S4 Accepted risk", "plans and accepted exposures")
 def p_accept_plans(c):
     reset(fixture(deployments=[{"deployment_id": "e1", "team_id": "t1", "criticality": 5, "windows": [0, 1, 2, 3, 4, 5, 6]},
