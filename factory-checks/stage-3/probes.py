@@ -395,7 +395,7 @@ def p_as_of_export(c):
     c.status(req("POST", "/_test/import", raw=ex.text, timeout=30), 204, what="import own export")
     for q in qs:
         g = get(OPS, q)
-        c.ok(g.status == 200 and g.json == json.loads(before[q]), "%s same after import" % q, observed=g)
+        c.ok(g.status == 200 and g.json == s1.Resp(200, before[q]).json, "%s same after import" % q, observed=g)
 
 
 # ================================================================ stage-2 import
@@ -470,7 +470,7 @@ def restart_after(c, path):
         snap = json.load(f)
     for q, t in snap.items():
         g = get(OPS, q)
-        c.ok(g.status == 200 and g.json == json.loads(t), "%s same after restart" % q, observed=g)
+        c.ok(g.status == 200 and g.json == s1.Resp(200, t).json, "%s same after restart" % q, observed=g)
 
 
 # ================================================================ main
