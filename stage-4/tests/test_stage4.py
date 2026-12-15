@@ -67,6 +67,14 @@ class Stage4(Base):
             self.assertEqual(self.post(path, FEED, body)[1]["error"]["code"], "withdrawn")
         self.assertEqual(self.post("/advisories/A9/withdrawal", FEED, {"day": 6})[0], 404)
 
+    def test_publication_record_carries_revision_days(self):
+        s, a = self.post("/advisories", FEED, {"advisory_id": "A3", "package": "libz",
+                                               "ranges": [{"introduced": None, "fixed": None}],
+                                               "severity": 5, "likelihood": 1, "day": 0})
+        self.assertEqual((s, a["advisory"]["amended_day"], a["advisory"]["withdrawn_day"]),
+                         (201, None, None))
+        self.assertEqual(a["advisory"], self.call("GET", "/advisories/A3", OPS)[1]["advisory"])
+
     def test_since(self):
         self.advance(3)
         self.post("/advisories", FEED, {"advisory_id": "A2", "package": "libz", "day": 3,
