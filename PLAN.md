@@ -90,3 +90,25 @@ Check: `python -m harness run --track exposure --base-url http://127.0.0.1:<s3> 
 
 ## Status (stage 3)
 S3-1 done (bad3918), S3-2 probes pass, S3-3 correctness ACCEPT + planner RETURN, round 1 kept (74a22c6), no round 2 (DECISIONS.md #12). Tag `stage-3-safe`.
+
+# PLAN — Stage 4 (track: exposure)
+
+`stage-1/`..`stage-3/` are frozen at their tags. Stage 4 lives in `stage-4/`, a copy of `stage-3/` extended to the stage-4 spec.
+Check: `python -m harness run --track exposure --base-url http://127.0.0.1:<s4> --previous-base-url http://127.0.0.1:<s3> --stages 1 2 3 4 --implementation-stage 4 --out C:\a158b\band-work\checks\<new>`
+
+## Ports
+
+| Seat | Stage-4 | Stage-3 (previous) | Other |
+|---|---|---|---|
+| builder | 8401 | 8301 | |
+| reviewer | 8402 | 8302 | 8404 stage-4 in starting-policy mode |
+| spec_judge | 8403 | 8303 | |
+
+## Stage 4 tasks
+
+| # | Task | Owner | Acceptance |
+|---|---|---|---|
+| S4-1 | Copy `stage-3/` to `stage-4/`; amendments, withdrawals, late exploit `since`, exposures over time (moment order, fix_by from severity on the day read), late scans (14 days), `known` with `as_of`, acceptances, failed upgrades, stage-3 import; stage-4 starting policy behind the env var; improved planner (skips accepted, values fix_by moves). | builder | Own harness (stages 1-4) green; hard kill keeps the full history; reads under 1 s; hash posted. |
+| S4-2 | Spec-only probes `factory-checks/stage-4/` for every stage-4 clause, plus reruns of the stage 1-3 probes against stage 4; list of clauses the shipped checks never ask. | spec_judge | Probes committed; results on latest hash; defects to builder. |
+| S4-3 | Independent review: harness with `--previous-base-url`, hard kill, 50 in flight with `as_of`/`known` reads, `world_4` over every profile against starting-policy mode, clean clone, Rubric. | reviewer | ACCEPT/REJECT with evidence. |
+| S4-4 | Tag `stage-4-safe`; improve-after-done; docs; `STAGE 4 FINAL`. | lead | Tag on a Reviewer-ACCEPTed commit. |
