@@ -383,13 +383,20 @@ class Planner:  # pylint: disable=too-many-instance-attributes
 
     def improved(self) -> None:
         found = self.candidates()
-        heap = []
-        for n, (signature, members) in enumerate(found.items()):
+        heap, n = [], 0
+        for signature, members in found.items():
             good = [m for m in members if m[2] > 0]
-            if good:
-                rated = self.ratio(signature, good)
+            if not good:
+                continue
+            # Plain upgrades take a slot each on every deployment, so a group with a plain move
+            # shares nothing: rank each deployment's set on its own. Otherwise one large group
+            # would never fit and its deployments would never be planned.
+            plain = any(split(k)[0] == "plain" for k, _ in signature)
+            for group in ([[m] for m in good] if plain else [good]):
+                rated = self.ratio(signature, group)
                 if rated is not None:
-                    heapq.heappush(heap, (-rated[0], n, signature, good))
+                    n += 1
+                    heapq.heappush(heap, (-rated[0], n, signature, group))
         while heap:
             _, n, signature, members = heapq.heappop(heap)
             rated = self.ratio(signature, members)
