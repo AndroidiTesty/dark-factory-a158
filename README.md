@@ -18,7 +18,7 @@ factory's own records. There is one folder per completed stage.
 | `DECISIONS.md` | Ambiguities and disputes the Lead settled, each with its reason. |
 | `FACTORY.md` | How the factory works: seats, design choices, costs and failure handling. |
 
-The tags `stage-1-safe`, `stage-2-safe` and `stage-3-safe` mark the final commit of each stage, both on code the Reviewer accepted.
+The tags `stage-1-safe`, `stage-2-safe` and `stage-3-safe` mark the final commit of each stage, each on code the Reviewer accepted.
 
 How to read the history: each seat commits under its own name (Lead, builder, reviewer,
 spec_judge). The commit history is never rewritten. Every commit traces to a task on the room's

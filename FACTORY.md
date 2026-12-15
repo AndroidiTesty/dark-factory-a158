@@ -98,6 +98,7 @@ one bare repository and commits under its own name, and history is never rewritt
 - The reviewer RETURNed the planner: on one standard quarter it lost 22% more than the starting policy (score 0).
 - Improve round 1 (74a22c6): cause found from the plans (plain upgrades grouped as if they shared one slot) and fixed.
   12-quarter world_3 mean 33.6 -> 64.7, none below the starting policy, every audit OK. Kept. No round 2 (decision 12).
+- Final commit af84ad3: spec_judge's stage-3 probes 146/146, stage-2 probes 265/265, stage-1 probes 369/369.
 - Not verified here: a clean-container build of `stage-3/`.
 
 ## How bad work is caught
